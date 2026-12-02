@@ -38,13 +38,13 @@ func (h *metricsAlerts) clearRoom(roomID int) {
 	delete(h.rooms, roomID)
 }
 
-func (h *metricsAlerts) observe(ctx RecordingAlertContext, kind metricsAlertKind, add float64) {
+func (h *metricsAlerts) observe(ctx recordingAlertContext, kind metricsAlertKind, add float64) {
 	threshold, ok := metricsAlertThreshold(kind)
-	if !ok || ctx.RoomID <= 0 || add <= 0 {
+	if !ok || ctx.roomID <= 0 || add <= 0 {
 		return
 	}
 	h.mu.Lock()
-	st := h.stateLocked(ctx.RoomID, kind)
+	st := h.stateLocked(ctx.roomID, kind)
 	st.sum += add
 	next := int(st.sum / threshold)
 	fire := false
@@ -55,7 +55,7 @@ func (h *metricsAlerts) observe(ctx RecordingAlertContext, kind metricsAlertKind
 	}
 	h.mu.Unlock()
 	if fire && h.onFire != nil {
-		h.onFire(ctx.RoomID, kind, sum, ctx.Streamer, ctx.RoomTitle)
+		h.onFire(ctx.roomID, kind, sum, ctx.streamer, ctx.roomTitle)
 	}
 }
 

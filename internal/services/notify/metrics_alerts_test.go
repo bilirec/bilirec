@@ -12,7 +12,7 @@ func TestMetricsAlerts_FiresEachThresholdBucket(t *testing.T) {
 		fired = append(fired, sum)
 	}
 
-	ctx := RecordingAlertContext{RoomID: 9, Streamer: "a", RoomTitle: "t"}
+	ctx := recordingAlertContext{roomID: 9, streamer: "a", roomTitle: "t"}
 	h.observe(ctx, metricsAlertTimeline, 29)
 	if len(fired) != 0 {
 		t.Fatalf("below first bucket should not fire, got %v", fired)
@@ -44,7 +44,7 @@ func TestMetricsAlerts_JumpSkipsExtraFire(t *testing.T) {
 		}
 	}
 
-	h.observe(RecordingAlertContext{RoomID: 4}, metricsAlertTimeline, 45)
+	h.observe(recordingAlertContext{roomID: 4}, metricsAlertTimeline, 45)
 	if fired != 1 {
 		t.Fatalf("a jump across two buckets should fire once, got %d", fired)
 	}
@@ -57,7 +57,7 @@ func TestMetricsAlerts_ClearRoomAllowsRefire(t *testing.T) {
 		fired++
 	}
 
-	ctx := RecordingAlertContext{RoomID: 3}
+	ctx := recordingAlertContext{roomID: 3}
 	h.observe(ctx, metricsAlertTimeline, 30)
 	if fired != 1 {
 		t.Fatalf("expected first fire, got %d", fired)
@@ -77,7 +77,7 @@ func TestMetricsAlerts_EnqueueAndSlowIOBuckets(t *testing.T) {
 		kinds = append(kinds, kind)
 	}
 
-	enqueue := RecordingAlertContext{RoomID: 1}
+	enqueue := recordingAlertContext{roomID: 1}
 	h.observe(enqueue, metricsAlertEnqueue, 1.9)
 	h.observe(enqueue, metricsAlertEnqueue, 0.2)
 	if len(kinds) != 1 || kinds[0] != metricsAlertEnqueue {
@@ -88,7 +88,7 @@ func TestMetricsAlerts_EnqueueAndSlowIOBuckets(t *testing.T) {
 		t.Fatalf("3.6s of enqueue wait should stay in the first bucket, got %v", kinds)
 	}
 
-	slow := RecordingAlertContext{RoomID: 2}
+	slow := recordingAlertContext{roomID: 2}
 	h.observe(slow, metricsAlertSlowIO, 1)
 	h.observe(slow, metricsAlertSlowIO, 1)
 	if len(kinds) != 1 {
