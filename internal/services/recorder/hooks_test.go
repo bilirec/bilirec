@@ -7,6 +7,7 @@ import (
 	"github.com/bilirec/bilirec/internal/modules/bilibili"
 	"github.com/bilirec/bilirec/internal/modules/metrics"
 	"github.com/bilirec/bilirec/internal/processors"
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 func TestPipelineHooks_MetricsDisabled(t *testing.T) {
@@ -33,8 +34,8 @@ func TestPipelineHooks_MetricsDisabled(t *testing.T) {
 		t.Fatalf("expected bytesWritten 4096, got %d", got)
 	}
 
-	hooks.OnFlush(processors.FlushEvent{Duration: 4 * time.Second})
-	hooks.OnSync(processors.SyncEvent{Duration: 2 * time.Second})
+	hooks.OnFlush(processors.FlushEvent{Duration: 4 * time.Second, Kind: rw.FlushKindPeriodic})
+	hooks.OnSync(processors.SyncEvent{Duration: 2 * time.Second, Kind: rw.FlushKindPeriodic})
 	hooks.OnEnqueueWait(processors.EnqueueWaitEvent{Duration: 50 * time.Millisecond})
 	hooks.OnTimelineGap(processors.TimelineGap{Delta: time.Second})
 

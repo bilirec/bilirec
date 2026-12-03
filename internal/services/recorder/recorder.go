@@ -166,6 +166,10 @@ func (r *Service) Start(roomId int, options ...RecordStartOption) error {
 		}
 	}()
 
+	// Periodic slow I/O from the previous session can land after Stop cleared the
+	// room, so drop that residue before this session starts counting.
+	r.nt.ClearRecordingMetricsAlerts(roomId)
+
 	err := r.internalStart(internalStartParams{
 		roomId: roomId,
 		opts:   startOptions,

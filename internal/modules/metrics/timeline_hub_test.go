@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 func TestStreamObservation_RecordTimelineGap(t *testing.T) {
@@ -25,8 +27,8 @@ func TestStreamObservation_RecordTimelineGap(t *testing.T) {
 func TestStreamObservation_RecordFlushThreshold(t *testing.T) {
 	e := newExporter(t, true)
 	sess := e.StreamObservation(5, StreamObservationMeta{})
-	sess.RecordFlush(2 * time.Second)
-	sess.RecordFlush(4 * time.Second)
+	sess.RecordFlush(2*time.Second, rw.FlushKindPeriodic)
+	sess.RecordFlush(4*time.Second, rw.FlushKindPeriodic)
 	out := e.scrape()
 	if strings.Contains(out, `bilirec_room_stream_slow_flushes_total{room_id="5"} 2`) {
 		t.Fatalf("only flush >3s should count, scrape:\n%s", out)

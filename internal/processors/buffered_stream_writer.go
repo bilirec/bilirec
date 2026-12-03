@@ -44,6 +44,13 @@ const (
 	maxPendingBytesBeforeDrop = 100 * 1024 * 1024 // 100MB
 	// createFileFailureLogInterval limits warning frequency when file creation keeps failing.
 	createFileFailureLogInterval = 5 * time.Second
+
+	// enqueueWaitMinReportBytes is the minimum estimated backlog (chunk size ×
+	// channel capacity) before an enqueue wait is reported. Low-bitrate reads are
+	// often a few KB, so filling all channel slots only queues a few hundred KB;
+	// the first os.Create or Flush at recording start must not be reported as the
+	// disk falling behind the stream bitrate.
+	enqueueWaitMinReportBytes = 1 << 20
 )
 
 // ErrPendingOverflow is returned when deferred file creation fails and pending
@@ -129,12 +136,12 @@ type BufferedStreamWriterOptions = func(*BufferedStreamWriterProcessor)
 
 type FlushEvent struct {
 	Duration time.Duration
-	Kind     string // "periodic" | "close"
+	Kind     rw.FlushSyncKind
 }
 
 type SyncEvent struct {
 	Duration time.Duration
-	Kind     string // "periodic" | "close"
+	Kind     rw.FlushSyncKind
 }
 
 type EnqueueWaitEvent struct {
@@ -234,21 +241,7 @@ func (w *BufferedStreamWriterProcessor) Process(ctx context.Context, log logger.
 	cp := w.bytesPool.GetSized(len(data))
 	copy(cp, data)
 
-	var waitStart time.Time
-	trackWait := w.onEnqueueWait != nil
-	if trackWait {
-		waitStart = time.Now()
-	}
-
-	select {
-	case w.dataCh <- cp:
-		if trackWait {
-			w.onEnqueueWait(EnqueueWaitEvent{
-				Duration: time.Since(waitStart),
-				Bytes:    len(cp),
-			})
-		}
-	case <-ctx.Done():
+	if !w.enqueue(ctx, cp) {
 		w.bytesPool.Put(cp)
 		return data, ctx.Err()
 	}
@@ -297,14 +290,14 @@ func (w *BufferedStreamWriterProcessor) Close() error {
 			w.logger.Warnf("刷新写入器失败：%v", err)
 		} else {
 			w.syncBufferedBytes()
-			w.emitFlush(time.Since(flushStart), "close")
+			w.emitFlush(time.Since(flushStart), rw.FlushKindClose)
 			if file := w.file.Load(); file != nil {
 				syncStart := time.Now()
 				w.locker.Lock()
 				if err := file.Sync(); err != nil {
 					w.logger.Warnf("同步文件失败：%v", err)
 				} else {
-					w.emitSync(time.Since(syncStart), "close")
+					w.emitSync(time.Since(syncStart), rw.FlushKindClose)
 				}
 				w.locker.Unlock()
 			}
@@ -334,6 +327,36 @@ func (w *BufferedStreamWriterProcessor) Close() error {
 // and w.file reads, decoupling TCP receive from file I/O.
 // When dataCh is closed by Close(), it drains any remaining queued data before returning
 // so Close can perform a final flush+sync safely.
+// enqueue hands cp to the writer goroutine. Backpressure is timed only when the
+// queue was already full before this send, so a scheduler preemption while slots
+// are free never counts as a wait. Shallow backlogs are not reported: low-bitrate
+// reads fill all slots with a few hundred KB, and the first os.Create or Flush at
+// recording start must not look like the disk falling behind the stream bitrate.
+func (w *BufferedStreamWriterProcessor) enqueue(ctx context.Context, cp []byte) bool {
+	// A full queue means this send may block; anything shallower is not backpressure.
+	reportable := len(w.dataCh) == cap(w.dataCh) &&
+		w.onEnqueueWait != nil &&
+		len(cp)*cap(w.dataCh) >= enqueueWaitMinReportBytes
+
+	var waitStart time.Time
+	if reportable {
+		waitStart = time.Now()
+	}
+
+	select {
+	case w.dataCh <- cp:
+		if reportable {
+			w.onEnqueueWait(EnqueueWaitEvent{
+				Duration: time.Since(waitStart),
+				Bytes:    len(cp),
+			})
+		}
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 func (w *BufferedStreamWriterProcessor) writePeriodically() {
 	defer w.logger.RecoverPanic("周期写入协程", func(p any) {
 		w.setFatal(fmt.Errorf("周期写入协程 panic：%v", p))
@@ -452,14 +475,14 @@ func (w *BufferedStreamWriterProcessor) addWrittenBytes(n int) {
 	}
 }
 
-func (w *BufferedStreamWriterProcessor) emitFlush(d time.Duration, kind string) {
+func (w *BufferedStreamWriterProcessor) emitFlush(d time.Duration, kind rw.FlushSyncKind) {
 	if w.onFlush == nil {
 		return
 	}
 	w.onFlush(FlushEvent{Duration: d, Kind: kind})
 }
 
-func (w *BufferedStreamWriterProcessor) emitSync(d time.Duration, kind string) {
+func (w *BufferedStreamWriterProcessor) emitSync(d time.Duration, kind rw.FlushSyncKind) {
 	if w.onSync == nil {
 		return
 	}
@@ -488,7 +511,7 @@ func (w *BufferedStreamWriterProcessor) doPeriodicFlush() {
 	}
 	w.syncBufferedBytes()
 	flushCost := time.Since(flushStart)
-	w.emitFlush(flushCost, "periodic")
+	w.emitFlush(flushCost, rw.FlushKindPeriodic)
 	if flushCost > defaultSlowFlushWarnThreshold {
 		w.logger.Warnf("周期性 flush 较慢：耗时=%s", flushCost)
 	}
@@ -564,7 +587,7 @@ func (w *BufferedStreamWriterProcessor) doPeriodicFsync() {
 		return
 	}
 	syncCost := time.Since(syncStart)
-	w.emitSync(syncCost, "periodic")
+	w.emitSync(syncCost, rw.FlushKindPeriodic)
 	if syncCost > slowSyncWarnThreshold {
 		w.logger.Warnf("周期性 sync 较慢：耗时=%s", syncCost)
 	}

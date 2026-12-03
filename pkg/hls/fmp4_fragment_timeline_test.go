@@ -60,6 +60,18 @@ func TestNoteFragmentTimelineNormalStep(t *testing.T) {
 	}
 }
 
+func TestNoteFragmentTimelineBackwardIsNotAGap(t *testing.T) {
+	// A 5s tfdt rewind is a clock reset the normalizer realigns, not lost media.
+	last := map[uint32]uint64{1: 5000}
+	moof := buildTestMoof(1, 0, 0)
+	if gap := NoteFragmentTimeline(moof, map[uint32]uint32{1: 1000}, last); gap != 0 {
+		t.Fatalf("expected backward jump to report no gap, got %v", gap)
+	}
+	if last[1] != 0 {
+		t.Fatalf("backward jump should still update last tfdt, got %d", last[1])
+	}
+}
+
 func buildTwoTrackInit(videoID, videoTS, audioID, audioTS uint32) []byte {
 	trakV := buildTimelineTrak(videoID, videoTS)
 	trakA := buildTimelineTrak(audioID, audioTS)

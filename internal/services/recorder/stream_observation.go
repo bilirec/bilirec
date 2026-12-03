@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/bilirec/bilirec/internal/modules/metrics"
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 // statsObserver keeps per-session totals. Each callback is an atomic add and
@@ -44,7 +45,7 @@ func (o *statsObserver) OnTimelineGap(_ int, _ metrics.StreamObservationMeta, de
 	o.TimelineGapNs.Add(uint64(delta))
 }
 
-func (o *statsObserver) OnFlush(_ int, _ metrics.StreamObservationMeta, duration time.Duration) {
+func (o *statsObserver) OnFlush(_ int, _ metrics.StreamObservationMeta, duration time.Duration, _ rw.FlushSyncKind) {
 	if duration <= 0 {
 		return
 	}
@@ -52,7 +53,7 @@ func (o *statsObserver) OnFlush(_ int, _ metrics.StreamObservationMeta, duration
 	o.FlushNs.Add(uint64(duration))
 }
 
-func (o *statsObserver) OnSync(_ int, _ metrics.StreamObservationMeta, duration time.Duration) {
+func (o *statsObserver) OnSync(_ int, _ metrics.StreamObservationMeta, duration time.Duration, _ rw.FlushSyncKind) {
 	if duration <= 0 {
 		return
 	}

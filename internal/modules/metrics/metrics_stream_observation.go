@@ -1,6 +1,10 @@
 package metrics
 
-import "time"
+import (
+	"time"
+
+	"github.com/bilirec/bilirec/pkg/rw"
+)
 
 const (
 	MinEnqueueWaitRecord     = 10 * time.Millisecond
@@ -25,8 +29,10 @@ type StreamObserver interface {
 	OnBytesRead(roomID int, meta StreamObservationMeta, n int)
 	OnBytesWritten(roomID int, meta StreamObservationMeta, n int)
 	OnTimelineGap(roomID int, meta StreamObservationMeta, delta time.Duration)
-	OnFlush(roomID int, meta StreamObservationMeta, duration time.Duration)
-	OnSync(roomID int, meta StreamObservationMeta, duration time.Duration)
+	// OnFlush carries the flush kind. Closing a segment flushes and syncs back
+	// to back, so alerting must skip rw.FlushKindClose events.
+	OnFlush(roomID int, meta StreamObservationMeta, duration time.Duration, kind rw.FlushSyncKind)
+	OnSync(roomID int, meta StreamObservationMeta, duration time.Duration, kind rw.FlushSyncKind)
 	OnEnqueueWait(roomID int, meta StreamObservationMeta, wait time.Duration)
 }
 
@@ -108,22 +114,22 @@ func (s *StreamObservation) RecordTimelineGap(delta time.Duration) {
 }
 
 // RecordFlush records periodic or close flushes; observers apply their own thresholds.
-func (s *StreamObservation) RecordFlush(duration time.Duration) {
+func (s *StreamObservation) RecordFlush(duration time.Duration, kind rw.FlushSyncKind) {
 	if duration <= 0 {
 		return
 	}
 	for _, o := range s.observers {
-		o.OnFlush(s.roomID, s.meta, duration)
+		o.OnFlush(s.roomID, s.meta, duration, kind)
 	}
 }
 
 // RecordSync records fsync timing; observers apply their own thresholds.
-func (s *StreamObservation) RecordSync(duration time.Duration) {
+func (s *StreamObservation) RecordSync(duration time.Duration, kind rw.FlushSyncKind) {
 	if duration <= 0 {
 		return
 	}
 	for _, o := range s.observers {
-		o.OnSync(s.roomID, s.meta, duration)
+		o.OnSync(s.roomID, s.meta, duration, kind)
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	vm "github.com/VictoriaMetrics/metrics"
+
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 // Pipeline observations only. Recorder state transitions stay in metrics_recorder.go.
@@ -82,14 +84,14 @@ func (o *streamMetricsObserver) OnTimelineGap(_ int, _ StreamObservationMeta, de
 	o.timestampJumpCollapsed.Add(float64(ms) / 1000)
 }
 
-func (o *streamMetricsObserver) OnFlush(_ int, _ StreamObservationMeta, duration time.Duration) {
+func (o *streamMetricsObserver) OnFlush(_ int, _ StreamObservationMeta, duration time.Duration, _ rw.FlushSyncKind) {
 	if duration <= SlowFlushMetricThreshold || o.slowFlushes == nil {
 		return
 	}
 	o.slowFlushes.Inc()
 }
 
-func (o *streamMetricsObserver) OnSync(_ int, _ StreamObservationMeta, duration time.Duration) {
+func (o *streamMetricsObserver) OnSync(_ int, _ StreamObservationMeta, duration time.Duration, _ rw.FlushSyncKind) {
 	if duration <= SlowSyncMetricThreshold || o.slowSyncs == nil {
 		return
 	}

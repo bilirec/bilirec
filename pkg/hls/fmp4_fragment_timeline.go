@@ -13,8 +13,7 @@ const (
 )
 
 const (
-	fmp4TimelineBackwardThreshold = 500 * time.Millisecond
-	fmp4TimelineForwardThreshold  = 10 * time.Second
+	fmp4TimelineForwardThreshold = 10 * time.Second
 )
 
 // SegmentHasMoov reports whether data contains a top-level moov box (init segment).
@@ -234,23 +233,16 @@ func rawTfdtValue(data []byte, start, end int) (uint64, bool) {
 	return uint64(binary.BigEndian.Uint32(data[start+12 : start+16])), true
 }
 
+// timelineGapDuration reports forward decode-time jumps only. A backward tfdt is
+// a clock reset or rewind artifact that the normalizer realigns, so it is not
+// collapsed media time and must not count as a lost-content gap.
 func timelineGapDuration(prev, cur uint64, timescale uint32) time.Duration {
-	if timescale == 0 {
+	if timescale == 0 || cur <= prev {
 		return 0
 	}
-	tick := time.Second / time.Duration(timescale)
-	if cur < prev {
-		back := time.Duration(prev-cur) * tick
-		if back > fmp4TimelineBackwardThreshold {
-			return back
-		}
-		return 0
-	}
-	if cur > prev {
-		fwd := time.Duration(cur-prev) * tick
-		if fwd > fmp4TimelineForwardThreshold {
-			return fwd
-		}
+	fwd := time.Duration(cur-prev) * (time.Second / time.Duration(timescale))
+	if fwd > fmp4TimelineForwardThreshold {
+		return fwd
 	}
 	return 0
 }

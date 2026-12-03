@@ -4,6 +4,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 // BenchmarkStreamObservationFanOut times one chunk through AddBytesRead and
@@ -61,9 +63,11 @@ func (o *benchStatsObserver) OnBytesWritten(_ int, _ StreamObservationMeta, n in
 
 func (o *benchStatsObserver) OnTimelineGap(int, StreamObservationMeta, time.Duration) {}
 
-func (o *benchStatsObserver) OnFlush(int, StreamObservationMeta, time.Duration) {}
+func (o *benchStatsObserver) OnFlush(int, StreamObservationMeta, time.Duration, rw.FlushSyncKind) {
+}
 
-func (o *benchStatsObserver) OnSync(int, StreamObservationMeta, time.Duration) {}
+func (o *benchStatsObserver) OnSync(int, StreamObservationMeta, time.Duration, rw.FlushSyncKind) {
+}
 
 func (o *benchStatsObserver) OnEnqueueWait(int, StreamObservationMeta, time.Duration) {}
 
@@ -76,8 +80,10 @@ func (benchNotifyObserver) OnBytesWritten(int, StreamObservationMeta, int) {}
 
 func (benchNotifyObserver) OnTimelineGap(int, StreamObservationMeta, time.Duration) {}
 
-func (benchNotifyObserver) OnFlush(int, StreamObservationMeta, time.Duration) {}
+func (benchNotifyObserver) OnFlush(int, StreamObservationMeta, time.Duration, rw.FlushSyncKind) {
+}
 
-func (benchNotifyObserver) OnSync(int, StreamObservationMeta, time.Duration) {}
+func (benchNotifyObserver) OnSync(int, StreamObservationMeta, time.Duration, rw.FlushSyncKind) {
+}
 
 func (benchNotifyObserver) OnEnqueueWait(int, StreamObservationMeta, time.Duration) {}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/bilirec/bilirec/internal/modules/config"
+	"github.com/bilirec/bilirec/pkg/rw"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 )
@@ -163,8 +164,8 @@ func TestExporterEnabled(t *testing.T) {
 	sess.AddBytesWritten(900)
 	sess.RecordTimelineGap(1200 * time.Millisecond)
 	sess.RecordEnqueueWait(50 * time.Millisecond)
-	sess.RecordFlush(4 * time.Second)
-	sess.RecordSync(2 * time.Second)
+	sess.RecordFlush(4*time.Second, rw.FlushKindPeriodic)
+	sess.RecordSync(2*time.Second, rw.FlushKindPeriodic)
 	e.SetLiveStatus(123, "主播A", true)
 	e.LiveSessionDetected(123)
 	e.AddRecovery(123)

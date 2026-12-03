@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/bilirec/bilirec/internal/modules/metrics"
+	"github.com/bilirec/bilirec/pkg/rw"
 )
 
 // streamNotifyObserver forwards threshold crossings to metrics alerts.
@@ -22,15 +23,15 @@ func (o *streamNotifyObserver) OnTimelineGap(roomID int, meta metrics.StreamObse
 	o.svc.observeRecordingTimelineGap(recordingAlertContextFromMeta(roomID, meta), delta)
 }
 
-func (o *streamNotifyObserver) OnFlush(roomID int, meta metrics.StreamObservationMeta, duration time.Duration) {
-	if duration <= metrics.SlowFlushMetricThreshold {
+func (o *streamNotifyObserver) OnFlush(roomID int, meta metrics.StreamObservationMeta, duration time.Duration, kind rw.FlushSyncKind) {
+	if kind == rw.FlushKindClose || duration <= metrics.SlowFlushMetricThreshold {
 		return
 	}
 	o.svc.observeRecordingSlowFlush(recordingAlertContextFromMeta(roomID, meta))
 }
 
-func (o *streamNotifyObserver) OnSync(roomID int, meta metrics.StreamObservationMeta, duration time.Duration) {
-	if duration <= metrics.SlowSyncMetricThreshold {
+func (o *streamNotifyObserver) OnSync(roomID int, meta metrics.StreamObservationMeta, duration time.Duration, kind rw.FlushSyncKind) {
+	if kind == rw.FlushKindClose || duration <= metrics.SlowSyncMetricThreshold {
 		return
 	}
 	o.svc.observeRecordingSlowSync(recordingAlertContextFromMeta(roomID, meta))

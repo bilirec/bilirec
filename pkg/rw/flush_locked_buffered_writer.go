@@ -5,6 +5,16 @@ import (
 	"sync"
 )
 
+// FlushSyncKind distinguishes a routine periodic flush/sync from the final
+// flush/sync when a segment file is closed. Close work happens during segment
+// teardown and is not live-write backpressure, so consumers that alert skip it.
+type FlushSyncKind string
+
+const (
+	FlushKindPeriodic FlushSyncKind = "periodic"
+	FlushKindClose    FlushSyncKind = "close"
+)
+
 // FlushLockedBufferedWriter provides bufio-like buffering and only acquires
 // the caller-provided lock during Flush. Write stays lock-free by design.
 type FlushLockedBufferedWriter struct {
