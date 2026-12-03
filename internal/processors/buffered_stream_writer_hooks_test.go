@@ -3,6 +3,7 @@ package processors_test
 import (
 	"context"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,15 +52,17 @@ func TestBufferedStreamWriter_EnqueueWaitHook(t *testing.T) {
 	tempDir := t.TempDir()
 	testFile := filepath.Join(tempDir, "out.bin")
 
-	var waits int
+	var waits atomic.Int64
 	writerInfo := processors.NewBufferedStreamWriter(
 		testFile,
-		processors.WithBufferSize(2*1024*1024),
+		// A 64KB buffer forces every 1MB chunk straight to the file, so the
+		// writer goroutine cannot drain the queue as fast as the producer fills it.
+		processors.WithBufferSize(64*1024),
 		processors.WithChanBufferSize(1),
 		processors.WithBytesPool(pool.NewBucketedBytesPool(16*1024)),
 		processors.WithSkipSmallFlushThreshold(0),
 		processors.WithOnEnqueueWait(func(ev processors.EnqueueWaitEvent) {
-			waits++
+			waits.Add(1)
 			if ev.Bytes <= 0 {
 				t.Errorf("unexpected enqueue wait event: %+v", ev)
 			}
@@ -72,19 +75,16 @@ func TestBufferedStreamWriter_EnqueueWaitHook(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 
-	// A full queue of 1MB chunks estimates a backlog at the reporting threshold.
+	// A full queue of 1MB chunks reaches the reporting threshold. Keep feeding
+	// until the writer falls behind once; the probe only reports real blocking.
 	chunk := make([]byte, 1<<20)
-	for i := 0; i < 8; i++ {
+	deadline := time.Now().Add(5 * time.Second)
+	for waits.Load() == 0 && time.Now().Before(deadline) {
 		if _, err := pipe.Process(ctx, chunk); err != nil {
-			t.Fatalf("process %d: %v", i, err)
+			t.Fatalf("process: %v", err)
 		}
 	}
-
-	deadline := time.Now().Add(2 * time.Second)
-	for waits == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if waits == 0 {
+	if waits.Load() == 0 {
 		t.Fatal("expected enqueue wait callback when writer queue backs up")
 	}
 

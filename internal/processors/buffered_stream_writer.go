@@ -323,29 +323,23 @@ func (w *BufferedStreamWriterProcessor) Close() error {
 	return closeErr
 }
 
-// writePeriodically is the single writer goroutine. It owns all access to w.writer
-// and w.file reads, decoupling TCP receive from file I/O.
-// When dataCh is closed by Close(), it drains any remaining queued data before returning
-// so Close can perform a final flush+sync safely.
-// enqueue hands cp to the writer goroutine. Backpressure is timed only when the
-// queue was already full before this send, so a scheduler preemption while slots
-// are free never counts as a wait. Shallow backlogs are not reported: low-bitrate
-// reads fill all slots with a few hundred KB, and the first os.Create or Flush at
-// recording start must not look like the disk falling behind the stream bitrate.
+// enqueue hands cp to the writer goroutine. Only a send that actually had to
+// block counts as backpressure: the non-blocking probe returns immediately when
+// a slot is free, so scheduler preemption on a free queue is never reported.
+// Shallow backlogs are skipped: low-bitrate reads fill all slots with a few
+// hundred KB, and the first os.Create or Flush at recording start must not look
+// like the disk falling behind the stream bitrate.
 func (w *BufferedStreamWriterProcessor) enqueue(ctx context.Context, cp []byte) bool {
-	// A full queue means this send may block; anything shallower is not backpressure.
-	reportable := len(w.dataCh) == cap(w.dataCh) &&
-		w.onEnqueueWait != nil &&
-		len(cp)*cap(w.dataCh) >= enqueueWaitMinReportBytes
-
-	var waitStart time.Time
-	if reportable {
-		waitStart = time.Now()
-	}
-
 	select {
 	case w.dataCh <- cp:
-		if reportable {
+		return true
+	default:
+	}
+
+	waitStart := time.Now()
+	select {
+	case w.dataCh <- cp:
+		if w.onEnqueueWait != nil && len(cp)*cap(w.dataCh) >= enqueueWaitMinReportBytes {
 			w.onEnqueueWait(EnqueueWaitEvent{
 				Duration: time.Since(waitStart),
 				Bytes:    len(cp),
@@ -357,6 +351,10 @@ func (w *BufferedStreamWriterProcessor) enqueue(ctx context.Context, cp []byte) 
 	}
 }
 
+// writePeriodically is the single writer goroutine. It owns all access to w.writer
+// and w.file reads, decoupling TCP receive from file I/O.
+// When dataCh is closed by Close(), it drains any remaining queued data before returning
+// so Close can perform a final flush+sync safely.
 func (w *BufferedStreamWriterProcessor) writePeriodically() {
 	defer w.logger.RecoverPanic("周期写入协程", func(p any) {
 		w.setFatal(fmt.Errorf("周期写入协程 panic：%v", p))
