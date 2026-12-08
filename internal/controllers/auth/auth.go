@@ -21,6 +21,7 @@ func NewController(app *fiber.App, client *bilibili.Client) *Controller {
 	auth := app.Group("/auth/bilibili", rest.AdminOnly)
 	auth.Get("/status", rc.getStatus)
 	auth.Post("/init", rc.initLogin)
+	auth.Post("/logout", rc.logout)
 
 	return rc
 }
@@ -80,7 +81,7 @@ func (r *Controller) initLogin(ctx fiber.Ctx) error {
 		switch err {
 		case bilibili.ErrNotControllerMode:
 			status = fiber.StatusBadRequest
-		case bilibili.ErrQRCodeLoginInProgress:
+		case bilibili.ErrQRCodeLoginInProgress, bilibili.ErrLogoutInProgress:
 			status = fiber.StatusConflict
 		default:
 			status = fiber.StatusInternalServerError
@@ -94,4 +95,34 @@ func (r *Controller) initLogin(ctx fiber.Ctx) error {
 			URL: qrResp.Url,
 		},
 	})
+}
+
+// Logout
+// @Summary Logout from bilibili
+// @Description Clear local bilibili cookies and refresh token, returning the session to idle
+// @Tags auth
+// @Security BearerAuth
+// @Accept json
+// @Produce json
+// @Success 200 {object} StatusResponse "Logged out"
+// @Failure 400 {object} InitLoginResponse "Anonymous mode has no credentials to clear"
+// @Failure 409 {object} InitLoginResponse "A bilibili login is in progress"
+// @Router /auth/bilibili/logout [post]
+func (r *Controller) logout(ctx fiber.Ctx) error {
+	if err := r.client.Logout(); err != nil {
+		log.Warnf("failed to logout bilibili: %v", err)
+		var status int
+		switch err {
+		case bilibili.ErrAnonymousMode:
+			status = fiber.StatusBadRequest
+		case bilibili.ErrLoginInProgress, bilibili.ErrLogoutInProgress:
+			status = fiber.StatusConflict
+		default:
+			status = fiber.StatusInternalServerError
+		}
+		return ctx.Status(status).JSON(InitLoginResponse{
+			Error: err.Error(),
+		})
+	}
+	return r.getStatus(ctx)
 }

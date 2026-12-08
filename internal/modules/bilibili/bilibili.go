@@ -48,10 +48,14 @@ type Client struct {
 	danmakuOnce           sync.Once
 
 	// Auth session management for controller mode
-	qrcodeHolding atomic.Bool
-	session       atomic.Pointer[AuthSession]
-	loginSF       singleflight.Group
-	refreshSF     singleflight.Group
+	authOp    atomic.Uint32 // authOpNone / authOpLogin / authOpLogout
+	session   atomic.Pointer[AuthSession]
+	loginSF   singleflight.Group
+	refreshSF singleflight.Group
+
+	// Credential writes are serialized; credEpoch invalidates in-flight refreshes on logout.
+	credMu    sync.Mutex
+	credEpoch atomic.Uint64
 
 	wg sync.WaitGroup
 }
