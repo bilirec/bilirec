@@ -33,7 +33,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
@@ -136,7 +136,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
@@ -191,7 +191,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
