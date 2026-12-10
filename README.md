@@ -130,7 +130,7 @@ docker run -d --name bilirec -p 8080:8080 \
 | 通知配置 | [configuration/notifications](https://www.bilirec.org/zh-cn/configuration/notifications/) |
 | 树莓派 / microSD 默认 | [configuration/pi5-defaults](https://www.bilirec.org/zh-cn/configuration/pi5-defaults/) |
 | 内存占用估算 | [configuration/memory-estimation](https://www.bilirec.org/zh-cn/configuration/memory-estimation/) |
-| REST API | [api/overview](https://www.bilirec.org/zh-cn/api/overview/)（运行时根路径 `/` 另有 Swagger UI） |
+| REST API | [api/overview](https://www.bilirec.org/zh-cn/api/overview/)（OpenAPI spec：`/docs/swagger.json`） |
 | 录制中预览 API | [api/preview](https://www.bilirec.org/zh-cn/api/preview/) |
 | Webhook 对接 | [guides/webhook-integration](https://www.bilirec.org/zh-cn/guides/webhook-integration/) |
 | 监控指标 | [configuration/metrics](https://www.bilirec.org/zh-cn/configuration/metrics/) |

@@ -24,7 +24,7 @@ COPY . .
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    /go/bin/swag init -g internal/modules/rest/rest.go -o docs
+    /go/bin/swag init -g internal/modules/rest/rest.go -o docs --ot json,yaml
 
 RUN ls -lah /root/.cache/go-build || echo "No cache found"
 

@@ -33,7 +33,7 @@ runs:
 
     - name: Generate swagger docs
       shell: bash
-      run: swag init -g internal/modules/rest/rest.go -o docs
+      run: swag init -g internal/modules/rest/rest.go -o docs --ot json,yaml
 
     - name: Install dependencies
       shell: bash
