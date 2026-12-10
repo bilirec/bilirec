@@ -21,7 +21,7 @@ func TestSerializer_NoDuplicateTypeConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, 200) // buffered so goroutines never block
 
-	for i := 0; i < 200; i++ {
+	for i := range 200 {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
@@ -62,8 +62,8 @@ func TestSerializer_BufferPoolLeak(t *testing.T) {
 
 	bigStr := strings.Repeat("x", payloadSize)
 
-	for cycle := 0; cycle < cycles; cycle++ {
-		for i := 0; i < perCycle; i++ {
+	for cycle := range cycles {
+		for i := range perCycle {
 			q := TaskQueue{
 				TaskID: fmt.Sprintf("cycle-%d-%d", cycle, i),
 				Status: bigStr,

@@ -55,7 +55,7 @@ func TestRealtimeFixer_MemoryLeak(t *testing.T) {
 	start := time.Now()
 	var totalOutput int64
 
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		output, err := fixer.Fix(chunk)
 		if err != nil {
 			t.Fatalf("Failed to process chunk %d: %v", i, err)
@@ -172,7 +172,7 @@ func TestRealtimeFixer_HeapAnalysis(t *testing.T) {
 	// Snapshot at intervals
 	snapshots := []int{0, 100, 200, 300, 400, 500}
 
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		output, err := fixer.Fix(chunk)
 		if err != nil {
 			t.Fatalf("Failed at iteration %d: %v", i, err)
@@ -230,7 +230,7 @@ func TestRealtimeFixer_AllocationTracking(t *testing.T) {
 
 	// Run iterations
 	const iterations = 1000
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		output, _ := fixer.Fix(chunk)
 		_ = output
 		output = nil
@@ -252,7 +252,7 @@ func TestRealtimeFixer_BufferPoolLeak(t *testing.T) {
 
 	t.Logf("🔄 Testing buffer pool with %d cycles of %d chunks each", cycles, chunksPerCycle)
 
-	for cycle := 0; cycle < cycles; cycle++ {
+	for cycle := range cycles {
 		fixer := flv.NewRealtimeFixer()
 
 		// FLV header
@@ -261,7 +261,7 @@ func TestRealtimeFixer_BufferPoolLeak(t *testing.T) {
 
 		// Process chunks
 		chunk := generateFLVChunk(64 * 1024)
-		for i := 0; i < chunksPerCycle; i++ {
+		for i := range chunksPerCycle {
 			_, err := fixer.Fix(chunk)
 			if err != nil {
 				t.Fatalf("Cycle %d, chunk %d: %v", cycle, i, err)
@@ -398,7 +398,7 @@ func TestRealtimeFixer_TagPoolLeak(t *testing.T) {
 	// Process many small chunks (more tags = more pool pressure)
 	smallChunk := generateFLVChunk(16 * 1024)
 
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		_, err := fixer.Fix(smallChunk)
 		if err != nil {
 			t.Fatalf("Failed at iteration %d: %v", i, err)
@@ -490,7 +490,7 @@ func TestRealtimeFixer_SharedPoolReleasesAfterClose(t *testing.T) {
 	header := []byte{'F', 'L', 'V', 0x01, 0x05, 0x00, 0x00, 0x00, 0x09}
 	chunk := generateFLVChunk(chunkSize)
 
-	for session := 0; session < 3; session++ {
+	for session := range 3 {
 		fixer := flv.NewRealtimeFixer(
 			flv.WithBufferPool(sharedPool),
 			flv.WithBufferSizes(chunkSize, chunkSize),
@@ -498,7 +498,7 @@ func TestRealtimeFixer_SharedPoolReleasesAfterClose(t *testing.T) {
 		if _, err := fixer.Fix(header); err != nil {
 			t.Fatalf("session %d header: %v", session, err)
 		}
-		for i := 0; i < 200; i++ {
+		for i := range 200 {
 			if _, err := fixer.Fix(chunk); err != nil {
 				t.Fatalf("session %d chunk %d: %v", session, i, err)
 			}

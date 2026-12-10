@@ -2,12 +2,13 @@ package bilibili
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/bilirec/bilirec/pkg/fallback"
 	bili "github.com/CuteReimu/bilibili/v2"
+	"github.com/bilirec/bilirec/pkg/fallback"
 	"github.com/go-resty/resty/v2"
 )
 
@@ -95,6 +96,17 @@ func TestAsAPIError_fromBiliError(t *testing.T) {
 	}
 	if apiErr.HTTPStatus != 0 {
 		t.Fatalf("http status should be 0 for bili.Error, got %d", apiErr.HTTPStatus)
+	}
+}
+
+func TestAsAPIError_fromWrappedBiliError(t *testing.T) {
+	wrapped := fmt.Errorf("room info: %w", bili.Error{Code: -352, Message: "风控"})
+	apiErr, ok := AsAPIError(wrapped)
+	if !ok {
+		t.Fatal("expected AsAPIError to unwrap to bili.Error")
+	}
+	if apiErr.Code != -352 || apiErr.Message != "风控" {
+		t.Fatalf("unexpected api error: %+v", apiErr)
 	}
 }
 

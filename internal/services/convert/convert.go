@@ -228,7 +228,7 @@ func fileSize(path string) *int64 {
 		log.Warnf("获取路径 %s 的文件信息失败：%v", path, err)
 		return nil
 	}
-	return utils.Ptr(info.Size())
+	return new(info.Size())
 }
 
 func (s *Service) activeRecordings() int {

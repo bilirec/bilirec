@@ -410,10 +410,7 @@ func (r *StreamRunner) deliverWindow(
 	prefetcher := r.session.Prefetcher()
 	resolver := r.session.Resolver()
 	if r.nextSeq <= maxSeqInWindow {
-		primeEndSeq := r.nextSeq + int64(prefetchAhead)
-		if primeEndSeq > maxSeqInWindow {
-			primeEndSeq = maxSeqInWindow
-		}
+		primeEndSeq := min(r.nextSeq+int64(prefetchAhead), maxSeqInWindow)
 		for seq := r.nextSeq; seq <= primeEndSeq; seq++ {
 			idx := int(seq - baseSeq)
 			prefetcher.Start(seq, segs[idx].URI)

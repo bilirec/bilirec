@@ -50,13 +50,13 @@ func (p *SegmentDedupProcessor) fingerprintMatches(data []byte) bool {
 		return false
 	}
 	headLen := min(n, 8)
-	for i := 0; i < headLen; i++ {
+	for i := range headLen {
 		if data[i] != p.lastHead[i] {
 			return false
 		}
 	}
 	tailLen := min(n, 8)
-	for i := 0; i < tailLen; i++ {
+	for i := range tailLen {
 		if data[n-tailLen+i] != p.lastTail[i] {
 			return false
 		}

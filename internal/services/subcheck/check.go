@@ -18,8 +18,8 @@ import (
 	"github.com/bilirec/bilirec/internal/services/notify"
 	"github.com/bilirec/bilirec/internal/services/recorder"
 	"github.com/bilirec/bilirec/internal/services/room"
-	"github.com/bilirec/bilirec/internal/services/webhook"
 	"github.com/bilirec/bilirec/internal/services/subscribe"
+	"github.com/bilirec/bilirec/internal/services/webhook"
 	"github.com/bilirec/bilirec/pkg/backoff"
 	"github.com/bilirec/bilirec/pkg/coordinator"
 	"github.com/bilirec/bilirec/pkg/db"
@@ -52,10 +52,10 @@ type Service struct {
 	subSvc         *subscribe.Service
 	roomSvc        *room.Service
 	recSvc         *recorder.Service
-	notifySvc *notify.Service
-	wh        *webhook.Service
-	webhookOn bool
-	m         *metrics.Exporter
+	notifySvc      *notify.Service
+	wh             *webhook.Service
+	webhookOn      bool
+	m              *metrics.Exporter
 	bucket         *db.Bucket
 	sessionKeys    *xsync.Map[int, string]
 	autoStartRetry *xsync.Map[int, autoStartRetry]
@@ -81,12 +81,12 @@ func NewService(lc fx.Lifecycle, cfg *config.Config, subSvc *subscribe.Service, 
 		roomSvc:        roomSvc,
 		recSvc:         recSvc,
 		notifySvc:      notifySvc,
-		webhookOn: cfg.WebhookConfigured(),
-		m:         m,
+		webhookOn:      cfg.WebhookConfigured(),
+		m:              m,
 		sessionKeys:    xsync.NewMap[int, string](),
 		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
 		ctx:            ctx,
-		cancel: cancel,
+		cancel:         cancel,
 	}
 	if cfg.WebhookConfigured() {
 		s.wh = webhookSvc
@@ -171,7 +171,7 @@ func (s *Service) loop() {
 
 	maxShards := s.scheduleParams.maxShards
 	s.shardStops = make([]func(), 0, maxShards)
-	for shard := 0; shard < maxShards; shard++ {
+	for shard := range maxShards {
 		ch, unregister := s.coordinator.Register(nil)
 		s.shardStops = append(s.shardStops, unregister)
 		s.wg.Add(1)
@@ -259,9 +259,7 @@ func (s *Service) tryStartShardAutoRecordRooms(shardIndex, shardCount int) {
 
 	flaggedIDs, cachedIDs, shardRooms := partitionShardRooms(rooms, shardIndex, shardCount)
 	roomInfos := s.getNotifyRoomInfos(flaggedIDs)
-	for roomID, info := range s.getCachedRoomInfos(cachedIDs) {
-		roomInfos[roomID] = info
-	}
+	maps.Copy(roomInfos, s.getCachedRoomInfos(cachedIDs))
 
 	// Stale room cleanup only needs one shard per cycle.
 	if shardIndex == 0 {

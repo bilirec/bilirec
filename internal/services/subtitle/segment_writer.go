@@ -26,6 +26,7 @@ type pendingCue struct {
 //   - .flv / .fmp4 上游已把分段时间戳归一为从 0 开始（realtime_fixer /
 //     fmp4_timestamp_normalizer），字幕 PTS 即文件内绝对毫秒，baseMs=0。
 //   - .ts 的 PES PTS 保留源 epoch，需减去首个视频 AU 的 PTS 才是文件内时间。
+//
 // 若日后调整 processor 或轮转归零行为，必须同步检查这里。
 type segmentWriter struct {
 	svc       *Service
@@ -106,10 +107,7 @@ func (w *segmentWriter) finish() {
 	for i, c := range w.cues {
 		// 寫盤端以 0 為最早起點（formatVTTTime 會 clamp 負數），這裡先收一次，
 		// 後面的截斷比較才不會被負起點騙過去。
-		start := c.startMs
-		if start < 0 {
-			start = 0
-		}
+		start := max(c.startMs, 0)
 		end := c.endMs
 		// 整句都在 0 之前（endMs <= 起點）沒有可見部分，維持零時長，不要被後面的
 		// 句子拉出來顯示。
@@ -118,10 +116,7 @@ func (w *segmentWriter) finish() {
 			// 下一條起點）。緊鄰的下一條可能同樣被 clamp 到 0，用它截斷會把這條收成
 			// 零時長；找不到更晚的就用自己的 endMs，尾端允許重疊。
 			for j := i + 1; j < len(w.cues); j++ {
-				next := w.cues[j].startMs
-				if next < 0 {
-					next = 0
-				}
+				next := max(w.cues[j].startMs, 0)
 				if next > start {
 					end = next
 					break

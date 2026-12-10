@@ -1,7 +1,6 @@
 package stream
 
 import (
-	"context"
 	"encoding/binary"
 	"fmt"
 	"net/http"
@@ -43,7 +42,7 @@ func buildPlaylistBody(segCount int, withMap bool) string {
 	if withMap {
 		lines = append(lines, "#EXT-X-MAP:URI=\"init.mp4\"")
 	}
-	for i := 0; i < segCount; i++ {
+	for i := range segCount {
 		lines = append(lines,
 			"#EXTINF:2.0,",
 			fmt.Sprintf("seg-%d.ts", 1000+i),
@@ -218,9 +217,9 @@ func TestShouldApplyManifestSyncWait(t *testing.T) {
 }
 
 func TestFetchSegmentWithShortRetry(t *testing.T) {
-	var attempts int32
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt32(&attempts, 1) < 3 {
+		if attempts.Add(1) < 3 {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -242,7 +241,7 @@ func TestFetchSegmentWithShortRetry(t *testing.T) {
 	if string(data) != "segment-bytes" {
 		t.Fatalf("unexpected data: %q", string(data))
 	}
-	if got := atomic.LoadInt32(&attempts); got != 3 {
+	if got := attempts.Load(); got != 3 {
 		t.Fatalf("unexpected attempt count: got=%d want=3", got)
 	}
 }
@@ -401,8 +400,7 @@ func TestReadHlsStream_MapURIChangeSameInitContinues(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -498,8 +496,7 @@ func TestReadHlsStream_MuxCompatibleMapFlapDoesNotRedeliver(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -657,8 +654,7 @@ func TestReadHlsStream_ChangedInitSettlesAfterDebounce(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -750,8 +746,7 @@ func TestReadHlsStream_InitChurnBackToConfirmedCancels(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -855,8 +850,7 @@ func TestReadHlsStream_MapFetchFailureDoesNotSkipSeq(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -922,8 +916,7 @@ func TestReadHlsStream_TSWithoutMapUnaffected(t *testing.T) {
 	segmentClient := resty.New().SetTimeout(5 * time.Second)
 	fetchURL := func() (string, error) { return server.URL + "/playlist.m3u8", nil }
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	chunkPool, releasePool := svc.AcquireChunkPool(10000)
 	ch, err := svc.ReadHlsStream(0, fetchURL, playlistClient, segmentClient, ctx, 10000, chunkPool, releasePool, testHlsOnSegmentGap(svc))
 	if err != nil {
@@ -1020,7 +1013,6 @@ func BenchmarkParseM3u8_Scalability(b *testing.B) {
 		{name: "window500_withMap", segments: 500, withMap: true},
 	}
 	for _, tc := range cases {
-		tc := tc
 		b.Run(tc.name, func(b *testing.B) {
 			body := []byte(buildPlaylistBody(tc.segments, tc.withMap))
 			mon := benchreport.Start(b, int64(len(body)))

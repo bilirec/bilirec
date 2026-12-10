@@ -24,7 +24,6 @@ func BenchmarkFlushLockedBufferedWriter_WriteAndFlush(b *testing.B) {
 	}
 
 	for _, tc := range cases {
-		tc := tc
 		b.Run(tc.name, func(b *testing.B) {
 			writer := NewFlushLockedBufferedWriter(benchNoopWriter{}, tc.bufSize, &sync.Mutex{})
 			data := make([]byte, tc.writeSize)

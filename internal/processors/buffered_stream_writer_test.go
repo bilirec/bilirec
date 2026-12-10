@@ -59,7 +59,7 @@ func TestBufferedStreamWriter_MemoryLeak(t *testing.T) {
 	t.Logf("🚀 Starting to write %d chunks of %d KB each...", iterations, chunkSize/1024)
 	start := time.Now()
 
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		if _, err := pipe.Process(ctx, chunk); err != nil {
 			t.Fatalf("Failed to process chunk %d: %v", i, err)
 		}
@@ -176,7 +176,7 @@ func TestBufferedStreamWriter_ConcurrentMemoryLeak(t *testing.T) {
 
 	done := make(chan bool, numGoroutines)
 
-	for i := 0; i < numGoroutines; i++ {
+	for i := range numGoroutines {
 		go func(id int) {
 			defer func() { done <- true }()
 
@@ -199,7 +199,7 @@ func TestBufferedStreamWriter_ConcurrentMemoryLeak(t *testing.T) {
 			chunk := make([]byte, chunkSize)
 			rand.Read(chunk)
 
-			for j := 0; j < chunksPerRoutine; j++ {
+			for j := range chunksPerRoutine {
 				if _, err := pipe.Process(ctx, chunk); err != nil {
 					t.Errorf("Goroutine %d: Failed to process chunk %d:  %v", id, j, err)
 					return
@@ -209,7 +209,7 @@ func TestBufferedStreamWriter_ConcurrentMemoryLeak(t *testing.T) {
 	}
 
 	// Wait for all goroutines
-	for i := 0; i < numGoroutines; i++ {
+	for range numGoroutines {
 		<-done
 	}
 

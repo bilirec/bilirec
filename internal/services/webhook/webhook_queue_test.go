@@ -35,7 +35,7 @@ func TestEnqueueDoesNotBlockWhenQueueFull(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		for i := 0; i < perRoomQueueCap+10; i++ {
+		for range perRoomQueueCap + 10 {
 			svc.StreamStarted(room)
 		}
 		close(done)
@@ -90,7 +90,7 @@ func TestEnqueueDoesNotBlockWhenDeliverPoolFull(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		for i := maxConcurrentDelivers + 20; i <= maxConcurrentDelivers + 40; i++ {
+		for i := maxConcurrentDelivers + 20; i <= maxConcurrentDelivers+40; i++ {
 			svc.StreamStarted(&bilibili.LiveRoomInfoDetail{RoomID: int64(i), Uname: "u", Title: "t"})
 		}
 		close(done)

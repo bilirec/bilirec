@@ -16,7 +16,7 @@ func NewSerializer() *Serializer {
 	}
 }
 
-func (s *Serializer) Serialize(v interface{}) ([]byte, error) {
+func (s *Serializer) Serialize(v any) ([]byte, error) {
 	buf := s.encPool.Get()
 	buf.Reset()
 	enc := gob.NewEncoder(buf)

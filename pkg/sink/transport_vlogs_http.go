@@ -15,7 +15,7 @@ import (
 const (
 	defaultVLogsTimeout = 10 * time.Second
 	vlogsRetryBaseDelay = 100 * time.Millisecond
-	vlogsRetryMaxDelay   = time.Second
+	vlogsRetryMaxDelay  = time.Second
 )
 
 type VLogsHTTPTransportOptions struct {
@@ -43,10 +43,7 @@ func NewVLogsHTTPTransport(opts VLogsHTTPTransportOptions) *VLogsHTTPTransport {
 	if timeout <= 0 {
 		timeout = defaultVLogsTimeout
 	}
-	retryMax := opts.RetryMax
-	if retryMax < 0 {
-		retryMax = 0
-	}
+	retryMax := max(opts.RetryMax, 0)
 
 	return &VLogsHTTPTransport{
 		url:       opts.URL,

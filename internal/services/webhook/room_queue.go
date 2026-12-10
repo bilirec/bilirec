@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	perRoomQueueCap         = 32
-	pendingWorkCap          = 64
-	maxConcurrentDelivers   = 8
-	roomIdleEvict           = 30 * time.Second
+	perRoomQueueCap       = 32
+	pendingWorkCap        = 64
+	maxConcurrentDelivers = 8
+	roomIdleEvict         = 30 * time.Second
 )
 
 type roomQueue struct {
@@ -90,7 +90,7 @@ func (s *Service) enqueue(roomID int, body envelope) {
 	if s.ctx.Err() != nil {
 		return
 	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
 		q := s.getOrCreateQueue(roomID)
 		queued, retry := q.trySend(roomID, body)
 		if retry {

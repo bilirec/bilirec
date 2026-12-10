@@ -22,7 +22,7 @@ func (r *Service) ensureDiskSpace(l logger.Logger, p internalStartParams) error 
 		return nil
 	}
 	const maxPasses = 2
-	for pass := 0; pass < maxPasses; pass++ {
+	for range maxPasses {
 		usage, err := utils.GetDiskSpace(r.cfg.OutputDir)
 		if err != nil {
 			l.Warnf("cannot check disk space: %v", err)

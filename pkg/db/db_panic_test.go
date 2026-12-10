@@ -22,7 +22,7 @@ func TestBBoltPanic(t *testing.T) {
 			return err
 		}
 		value := make([]byte, 2048)
-		for i := 0; i < 100; i++ {
+		for i := range 100 {
 			if err := bucket.Put([]byte(fmt.Sprintf("key-%d", i)), value); err != nil {
 				return err
 			}

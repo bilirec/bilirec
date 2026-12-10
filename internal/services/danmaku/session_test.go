@@ -219,7 +219,7 @@ func TestSessionChannelFullDropsMessages(t *testing.T) {
 
 	capacity := cap(sess.msgCh)
 	total := capacity + 50
-	for i := 0; i < total; i++ {
+	for range total {
 		sess.handleDanmaku(raw)
 	}
 
@@ -230,7 +230,7 @@ func TestSessionChannelFullDropsMessages(t *testing.T) {
 		t.Errorf("queued = %d, want %d", got, capacity)
 	}
 
-	for i := 0; i < capacity; i++ {
+	for range capacity {
 		svc.pool.PutBytes(<-sess.msgCh)
 	}
 }
@@ -243,7 +243,7 @@ func TestSessionChannelFullBlocksWhenPolicyBlock(t *testing.T) {
 
 	raw := []byte(testDanmakuJSON)
 	capacity := cap(sess.msgCh)
-	for i := 0; i < capacity; i++ {
+	for range capacity {
 		sess.handleDanmaku(raw)
 	}
 	if got := len(sess.msgCh); got != capacity {
@@ -565,7 +565,7 @@ func TestSessionRepeatedStartStopNoLeak(t *testing.T) {
 	before := runtime.NumGoroutine()
 
 	const cycles = 20
-	for i := 0; i < cycles; i++ {
+	for i := range cycles {
 		sess, _ := newTestSession(svc, "jsonl")
 		videoPath := filepath.Join(base, "rec-"+strings.Repeat("0", i%2)+".flv")
 		go sess.writeLoop(videoPath, time.Now())

@@ -36,7 +36,7 @@ func TestZZZ_Final_Concurrent3WayFmp4Record(t *testing.T) {
 func TestChannelRangeReturnedWhileStreaming(t *testing.T) {
 	ch := make(chan int, 10)
 	send := func() {
-		for i := 0; i < 10; i++ {
+		for i := range 10 {
 			ch <- i
 			time.Sleep(1 * time.Second)
 		}
@@ -73,24 +73,22 @@ func TestInfoOutputPath_AtomicConcurrentReadWrite(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	for i := 0; i < writers; i++ {
+	for i := range writers {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			for n := 0; n < loops; n++ {
+			for n := range loops {
 				info.SetOutputPath(fmt.Sprintf("seg-%d-%d.flv", id, n))
 			}
 		}(i)
 	}
 
-	for i := 0; i < readers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for n := 0; n < loops; n++ {
+	for range readers {
+		wg.Go(func() {
+			for range loops {
 				_ = info.OutputPath()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()

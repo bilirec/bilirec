@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/bilirec/bilirec/internal/modules/config"
-	"go.uber.org/fx"
 	"github.com/bilirec/bilirec/pkg/benchreport"
 	"github.com/bilirec/bilirec/pkg/logger"
+	"go.uber.org/fx"
 )
 
 // Danmaku parse/encode/write benchmarks. Reports ns/op, B/op, allocs/op, plus

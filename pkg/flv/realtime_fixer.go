@@ -432,10 +432,7 @@ func (rf *RealtimeFixer) pinNonMediaTimestamp(tag *Tag) {
 		tag.Timestamp = 0
 		return
 	}
-	out := ts.NextTimestampTarget - AudioDurationFallback
-	if out < 0 {
-		out = 0
-	}
+	out := max(ts.NextTimestampTarget-AudioDurationFallback, 0)
 	tag.Timestamp = out
 }
 

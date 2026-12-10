@@ -18,10 +18,10 @@ import (
 	"github.com/bilirec/bilirec/internal/modules/metrics"
 	"github.com/bilirec/bilirec/internal/services/notify"
 	"github.com/bilirec/bilirec/internal/services/stream"
-	"github.com/bilirec/bilirec/utils"
 	"github.com/bilirec/bilirec/pkg/flv"
 	"github.com/bilirec/bilirec/pkg/hls"
 	"github.com/bilirec/bilirec/pkg/logger"
+	"github.com/bilirec/bilirec/utils"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 )
@@ -444,7 +444,7 @@ func seiTextsBySubID(tagBytes []byte) (order []int64, first, last map[int64]stri
 
 func vttCueTexts(content string) []string {
 	var texts []string
-	for _, block := range strings.Split(content, "\n\n") {
+	for block := range strings.SplitSeq(content, "\n\n") {
 		lines := strings.Split(strings.TrimSpace(block), "\n")
 		if len(lines) < 2 || !strings.Contains(lines[0], "-->") {
 			continue

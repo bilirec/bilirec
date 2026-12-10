@@ -89,7 +89,7 @@ func buildTSSegment(packetCount int, pidCount int) []byte {
 	}
 	segment := make([]byte, 0, packetCount*testTsPacketSize)
 
-	for i := 0; i < packetCount; i++ {
+	for i := range packetCount {
 		pid := uint16(100 + (i % pidCount))
 		cc := uint8(i % 16)
 		segment = append(segment, makeTSPacket(pid, 0x1, cc, false)...)

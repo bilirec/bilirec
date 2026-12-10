@@ -189,7 +189,7 @@ func TestPublishEventDroppedWhenFull(t *testing.T) {
 	}
 	defer sub.Leave()
 	ch := sub.C
-	for i := 0; i < eventChanSize+5; i++ {
+	for range eventChanSize + 5 {
 		h.PublishEvent(1, []byte(`{"type":"danmaku"}`))
 	}
 	n := 0

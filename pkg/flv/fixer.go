@@ -1,4 +1,4 @@
-﻿package flv
+package flv
 
 import (
 	"encoding/binary"
@@ -254,10 +254,7 @@ func (dc *DedupCache) add(hash uint64, sig *TagSignature) {
 	// 檢查緩存大小，執行 FIFO 清理
 	if len(dc.signatures) >= dc.maxSize {
 		// 🔥 FIX: Remove 20% instead of 10% to reduce frequency of cleanups
-		removeCount := dc.maxSize / 5
-		if removeCount < 1 {
-			removeCount = 1
-		}
+		removeCount := max(dc.maxSize/5, 1)
 		dc.evictOldestLocked(removeCount)
 	}
 
@@ -303,10 +300,7 @@ func (dc *DedupCache) cleanHighWaterLocked(currentTimestamp int32) {
 	if len(dc.signatures) < dc.highWaterSize() {
 		return
 	}
-	removeCount := dc.maxSize / dedupCacheHighWaterEvictDenom
-	if removeCount < 1 {
-		removeCount = 1
-	}
+	removeCount := max(dc.maxSize/dedupCacheHighWaterEvictDenom, 1)
 	dc.evictOldestLocked(removeCount)
 }
 

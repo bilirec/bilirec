@@ -13,12 +13,12 @@ const mib = 1024 * 1024
 // Monitor captures CPU and heap metrics around a benchmark hot loop and prints a
 // human-readable report via testing.B.Logf (visible with go test -v).
 type Monitor struct {
-	b        *testing.B
-	name     string
-	baseline runtime.MemStats
-	peakAlloc atomic.Uint64
-	peakSys   atomic.Uint64
-	started   time.Time
+	b          *testing.B
+	name       string
+	baseline   runtime.MemStats
+	peakAlloc  atomic.Uint64
+	peakSys    atomic.Uint64
+	started    time.Time
 	bytesPerOp int64
 }
 
@@ -51,10 +51,7 @@ func (m *Monitor) SamplePeriodically(iteration int) {
 	if m.b.N <= 0 {
 		return
 	}
-	every := m.b.N / 32
-	if every < 1 {
-		every = 1
-	}
+	every := max(m.b.N/32, 1)
 	if iteration%every != 0 && iteration != m.b.N-1 {
 		return
 	}

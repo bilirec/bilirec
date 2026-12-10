@@ -110,7 +110,7 @@ func TestBufferedStreamWriter_PanicDrainUnblocksProducer(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		var lastErr error
-		for i := 0; i < 8; i++ {
+		for range 8 {
 			_, err := w.Process(ctx, logger.Nop(), make([]byte, 64))
 			if err != nil {
 				lastErr = err

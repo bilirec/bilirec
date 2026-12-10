@@ -146,13 +146,6 @@ func runSubtitleRecordTest(t *testing.T, profile bilibili.StreamProfile, wantExt
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func waitUntilNotRecordingFile(t *testing.T, rec *recorder.Service, videoPath string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)

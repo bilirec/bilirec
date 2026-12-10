@@ -3,12 +3,12 @@ package bilibili
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	bili "github.com/CuteReimu/bilibili/v2"
 	"github.com/bilirec/bilirec/pkg/fallback"
 	"github.com/go-resty/resty/v2"
-	"github.com/pkg/errors"
 )
 
 var (
@@ -47,7 +47,7 @@ func AsAPIError(err error) (*APIError, bool) {
 	if errors.As(err, &apiErr) {
 		return apiErr, true
 	}
-	if biliErr, ok := errors.Cause(err).(bili.Error); ok {
+	if biliErr, ok := errors.AsType[bili.Error](err); ok {
 		return &APIError{Code: biliErr.Code, Message: biliErr.Message}, true
 	}
 	return nil, false
