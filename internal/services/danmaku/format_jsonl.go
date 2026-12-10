@@ -1,10 +1,10 @@
 package danmaku
 
 import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"strconv"
 	"time"
-
-	"github.com/bytedance/sonic/encoder"
 )
 
 type jsonlEncoder struct{}
@@ -20,7 +20,7 @@ type jsonlMetaLine struct {
 	StartTime string `json:"start_time"`
 }
 
-// Wire format keeps stable keys used by bilirec-web; extra fields are omitempty.
+// Wire format keeps stable keys used by bilirec-web; extra fields use omitzero.
 type jsonlDanmakuLine struct {
 	Type           string  `json:"type"`
 	TS             float64 `json:"ts"`
@@ -31,15 +31,15 @@ type jsonlDanmakuLine struct {
 	FontSize       int64   `json:"font_size"`
 	Color          int64   `json:"color"`
 	SendTime       int64   `json:"send_time"`
-	DmType         int64   `json:"dm_type,omitempty"`
-	GuardLevel     int64   `json:"guard_level,omitempty"`
-	UserLevel      int64   `json:"user_level,omitempty"`
-	Admin          bool    `json:"admin,omitempty"`
-	MedalLevel     int64   `json:"medal_level,omitempty"`
-	MedalName      string  `json:"medal_name,omitempty"`
-	Direction      int64   `json:"direction,omitempty"`
-	EmoticonUnique string  `json:"emoticon_unique,omitempty"`
-	EmoticonURL    string  `json:"emoticon_url,omitempty"`
+	DmType         int64   `json:"dm_type,omitzero"`
+	GuardLevel     int64   `json:"guard_level,omitzero"`
+	UserLevel      int64   `json:"user_level,omitzero"`
+	Admin          bool    `json:"admin,omitzero"`
+	MedalLevel     int64   `json:"medal_level,omitzero"`
+	MedalName      string  `json:"medal_name,omitzero"`
+	Direction      int64   `json:"direction,omitzero"`
+	EmoticonUnique string  `json:"emoticon_unique,omitzero"`
+	EmoticonURL    string  `json:"emoticon_url,omitzero"`
 }
 
 // Fields required by bilirec-web parseJsonlDanmaku for Super Chat overlays.
@@ -51,13 +51,13 @@ type jsonlSuperChatLine struct {
 	Message               string  `json:"message"`
 	Price                 int64   `json:"price"`
 	Time                  int64   `json:"time"`
-	BackgroundColor       string  `json:"background_color,omitempty"`
-	BackgroundBottomColor string  `json:"background_bottom_color,omitempty"`
-	BackgroundPriceColor  string  `json:"background_price_color,omitempty"`
-	MessageFontColor      string  `json:"message_font_color,omitempty"`
-	BackgroundImage       string  `json:"background_image,omitempty"`
-	NameColor             string  `json:"name_color,omitempty"`
-	Face                  string  `json:"face,omitempty"`
+	BackgroundColor       string  `json:"background_color,omitzero"`
+	BackgroundBottomColor string  `json:"background_bottom_color,omitzero"`
+	BackgroundPriceColor  string  `json:"background_price_color,omitzero"`
+	MessageFontColor      string  `json:"message_font_color,omitzero"`
+	BackgroundImage       string  `json:"background_image,omitzero"`
+	NameColor             string  `json:"name_color,omitzero"`
+	Face                  string  `json:"face,omitzero"`
 }
 
 // Fields required by bilirec-web for gift overlays.
@@ -68,8 +68,8 @@ type jsonlGiftLine struct {
 	UID       int64   `json:"uid"`
 	GiftName  string  `json:"gift_name"`
 	GiftCount int64   `json:"gift_count"`
-	Face      string  `json:"face,omitempty"`
-	NameColor string  `json:"name_color,omitempty"`
+	Face      string  `json:"face,omitzero"`
+	NameColor string  `json:"name_color,omitzero"`
 }
 
 // Fields required by bilirec-web for guard overlays.
@@ -141,8 +141,19 @@ func parseTS(ts string) float64 {
 }
 
 func appendJSONLine(buf []byte, v any) []byte {
-	if err := encoder.EncodeInto(&buf, v, 0); err != nil {
+	w := appendWriter{&buf}
+	if err := jsonv2.MarshalWrite(w, v, jsontext.EscapeForJS(true)); err != nil {
 		return nil
 	}
 	return append(buf, '\n')
+}
+
+// appendWriter lets jsonv2 append directly into the caller's pooled slice.
+// jsontext.Encoder is not used because with a nil writer it owns its own
+// buffer instead of appending into the slice we already hold.
+type appendWriter struct{ buf *[]byte }
+
+func (w appendWriter) Write(p []byte) (int, error) {
+	*w.buf = append(*w.buf, p...)
+	return len(p), nil
 }
