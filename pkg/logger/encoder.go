@@ -2,10 +2,11 @@ package logger
 
 import (
 	"encoding/base64"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"strconv"
 	"time"
 
-	"github.com/bytedance/sonic/encoder"
 	"go.uber.org/zap/buffer"
 	"go.uber.org/zap/zapcore"
 )
@@ -399,12 +400,10 @@ func (w *logfmtWriter) AppendReflected(v any) error {
 	if w.inArray {
 		w.arrSep()
 	}
-	var raw []byte
-	if err := encoder.EncodeInto(&raw, v, 0); err != nil {
+	if err := jsonv2.MarshalWrite(w.buf, v, jsontext.EscapeForJS(true)); err != nil {
 		w.buf.AppendString("?")
 		return err
 	}
-	w.buf.AppendBytes(raw)
 	return nil
 }
 

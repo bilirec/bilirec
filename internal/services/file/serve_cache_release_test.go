@@ -315,13 +315,11 @@ func TestBeginServeCacheRelease_ConcurrentBegin(t *testing.T) {
 	path := "/tmp/video.mp4"
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			done := s.BeginServeCacheRelease(path)
 			time.Sleep(5 * time.Millisecond)
 			done()
-		}()
+		})
 	}
 	wg.Wait()
 

@@ -14,7 +14,7 @@ func TestResolvedFromStartRecordingRequest_streamProfilesArray(t *testing.T) {
 	arr := []string{"hls-ts"}
 	merged := resolvedFromStartRecordingRequest(StartRecordingRequest{
 		StreamProfiles: &arr,
-		StreamProfile:  strPtr("http-flv"),
+		StreamProfile:  new("http-flv"),
 	})
 	if merged.streamProfileRaw != "" {
 		t.Fatal("stream_profile string should be ignored when array is set")
@@ -187,8 +187,4 @@ func TestParseStartRecordingParams_invalidQueryQn(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status %d want 400", resp.StatusCode)
 	}
-}
-
-func strPtr(v string) *string {
-	return &v
 }

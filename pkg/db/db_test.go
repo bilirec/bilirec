@@ -22,7 +22,7 @@ func TestDBOpenCloseStress(t *testing.T) {
 	const iterations = 20
 	workers := runtime.NumCPU() * 2
 
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		client, err := Open(dbPath)
 		if err != nil {
 			t.Fatalf("iteration %d: open db failed: %v", i, err)
@@ -36,11 +36,11 @@ func TestDBOpenCloseStress(t *testing.T) {
 
 		var wg sync.WaitGroup
 		errCh := make(chan error, 1)
-		for w := 0; w < workers; w++ {
+		for w := range workers {
 			wg.Add(1)
 			go func(workerID int) {
 				defer wg.Done()
-				for j := 0; j < 50; j++ {
+				for j := range 50 {
 					key := []byte(fmt.Sprintf("k-%d-%d", workerID, j))
 					if err := bucket.Update(func(b *goetcdio_bbolt.Bucket) error {
 						return b.Put(key, []byte("value"))
@@ -107,11 +107,11 @@ func TestDBConcurrentWriterAndShutdown(t *testing.T) {
 	errCh := make(chan error, 1)
 	workers := runtime.NumCPU() * 2
 
-	for w := 0; w < workers; w++ {
+	for w := range workers {
 		wg.Add(1)
 		go func(workerID int) {
 			defer wg.Done()
-			for count := 0; count < 200; count++ {
+			for count := range 200 {
 				select {
 				case <-ctx.Done():
 					return
@@ -156,7 +156,7 @@ func TestBboltCorruptedFreelistCausesPageAlreadyFreed(t *testing.T) {
 			return err
 		}
 		value := make([]byte, 2048)
-		for i := 0; i < 300; i++ {
+		for i := range 300 {
 			if err := bucket.Put([]byte(fmt.Sprintf("key-%d", i)), value); err != nil {
 				return err
 			}

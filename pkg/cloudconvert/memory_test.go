@@ -124,7 +124,7 @@ func generateLargeZipFile(path string, size int64) error {
 	numFiles := 10
 	sizePerFile := size / int64(numFiles)
 
-	for i := 0; i < numFiles; i++ {
+	for i := range numFiles {
 		fileName := fmt.Sprintf("file_%d.dat", i)
 		fileWriter, err := zipWriter.Create(fileName)
 		if err != nil {
@@ -176,7 +176,7 @@ func generateLargeTarGzFile(path string, size int64) error {
 	numFiles := 10
 	sizePerFile := size / int64(numFiles)
 
-	for i := 0; i < numFiles; i++ {
+	for i := range numFiles {
 		fileName := fmt.Sprintf("file_%d.dat", i)
 
 		// Write tar header

@@ -86,14 +86,12 @@ func TestChunkQueue_closeIsIdempotent(t *testing.T) {
 func TestChunkQueue_concurrentTryPush(t *testing.T) {
 	q := NewChunkQueue(1000, func(b []byte) int { return len(b) })
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for j := 0; j < 50; j++ {
+	for range 8 {
+		wg.Go(func() {
+			for j := range 50 {
 				q.TryPush([]byte{byte(j)})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

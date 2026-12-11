@@ -62,8 +62,7 @@ func (s *HlsFmp4Strategy) BuildPipeline(ctx context.Context, outputPath string, 
 }
 
 func (s *HlsFmp4Strategy) HandleErr(err error) ErrHandleResult {
-	var disc *processors.Fmp4DiscontinuityError
-	if errors.As(err, &disc) {
+	if disc, ok := errors.AsType[*processors.Fmp4DiscontinuityError](err); ok {
 		s.bases = make(map[uint32]uint64)
 		return ErrHandleResult{
 			Action: ErrActionRotate,

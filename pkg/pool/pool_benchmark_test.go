@@ -79,7 +79,6 @@ func BenchmarkBucketedBytesPool_GetPut(b *testing.B) {
 		{name: "soft_base256_hit", base: 256 * 1024, size: 128 * 1024, bounded: false},
 	}
 	for _, tc := range cases {
-		tc := tc
 		b.Run(tc.name, func(b *testing.B) {
 			benchmarkBucketedBytesPoolGetPut(b, tc.base, tc.size, tc.capacity, tc.bounded)
 		})

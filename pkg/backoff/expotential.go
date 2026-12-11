@@ -26,11 +26,7 @@ func (e *Expotential) SleepNext() {
 func (e *Expotential) Next() time.Duration {
 	delay := e.current
 	next := time.Duration(float64(e.current) * e.factor)
-	if next > e.maxDelay {
-		e.current = e.maxDelay
-	} else {
-		e.current = next
-	}
+	e.current = min(next, e.maxDelay)
 	return delay
 }
 

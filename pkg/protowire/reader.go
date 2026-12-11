@@ -49,7 +49,7 @@ func (r *Reader) ReadInt64() (int64, bool) {
 func (r *Reader) ReadVarint() (uint64, bool) {
 	var result uint64
 	var shift uint
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		if r.EOF() {
 			return 0, false
 		}

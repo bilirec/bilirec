@@ -256,7 +256,7 @@ func TestMemoryLeak_SubscribeUnsubscribeCycle(t *testing.T) {
 
 	const iterations = 200
 	roomIDs := live.LiveRoomIDs(t, iterations)
-	for i := 0; i < iterations; i++ {
+	for i := range iterations {
 		roomID := roomIDs[i]
 		if err := svc.Subscribe(roomID); err != nil {
 			t.Fatalf("subscribe failed: %v", err)
@@ -294,7 +294,7 @@ func TestMemoryLeak_ListCycle(t *testing.T) {
 	runtime.ReadMemStats(&m1)
 
 	const iterations = 200
-	for i := 0; i < iterations; i++ {
+	for range iterations {
 		if _, err := svc.ListSubscribedRooms(); err != nil {
 			t.Fatalf("ListSubscribedRooms failed: %v", err)
 		}
@@ -418,10 +418,10 @@ func TestConcurrency_SubscribeAndListIsolated(t *testing.T) {
 	done := make(chan bool, 20)
 	roomIDs := live.LiveRoomIDs(t, 40)
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		go func(id int) {
 			defer func() { done <- true }()
-			for j := 0; j < 10; j++ {
+			for j := range 10 {
 				roomIndex := (id * 4) + (j % 4)
 				roomID := roomIDs[roomIndex%len(roomIDs)]
 				_ = svc.Subscribe(roomID)
@@ -430,10 +430,10 @@ func TestConcurrency_SubscribeAndListIsolated(t *testing.T) {
 		}(i)
 	}
 
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		go func() {
 			defer func() { done <- true }()
-			for j := 0; j < 50; j++ {
+			for range 50 {
 				if _, err := svc.ListSubscribedRooms(); err != nil {
 					t.Errorf("ListSubscribedRooms failed: %v", err)
 					return
@@ -443,7 +443,7 @@ func TestConcurrency_SubscribeAndListIsolated(t *testing.T) {
 		}()
 	}
 
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		<-done
 	}
 }

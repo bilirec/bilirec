@@ -34,7 +34,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Prepare build version
         id: version
@@ -70,7 +70,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Prepare build version
         id: version
@@ -108,7 +108,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Prepare build version
         id: version
@@ -157,7 +157,7 @@ jobs:
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
-          go-version: '1.26.10'
+          go-version: '1.27.4'
 
       - name: Setup Android NDK
         id: setup-ndk
@@ -238,7 +238,7 @@ jobs:
       - name: Build Android shared library
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          LDFLAGS="-checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384 -X github.com/bilirec/bilirec/pkg/updatecheck.currentVersionInjected=$VERSION"
+          LDFLAGS="-extldflags=-Wl,-z,max-page-size=16384 -X github.com/bilirec/bilirec/pkg/updatecheck.currentVersionInjected=$VERSION"
           if [ "${{ env.production }}" = "true" ]; then
             LDFLAGS="$LDFLAGS -s -w"
           fi

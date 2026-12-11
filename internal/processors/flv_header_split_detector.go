@@ -78,8 +78,7 @@ func (p *flvHeaderSplitDetectorProcessor) Process(ctx context.Context, log logge
 		return data, nil
 	}
 
-	var headerChanged *flv.FlvHeaderChangedError
-	if errors.As(err, &headerChanged) {
+	if headerChanged, ok := errors.AsType[*flv.FlvHeaderChangedError](err); ok {
 		log.Infof("🔀 视频序列头已变化，触发管道轮转")
 		// Only return bytes after the changed video seq-header tag.
 		// Bytes before the changed tag belong to the old stream config and should

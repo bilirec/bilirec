@@ -1,5 +1,7 @@
 package fp
 
+import "slices"
+
 func Map[T any, R any](items []T, mapper func(T) R) []R {
 	if items == nil {
 		return nil
@@ -76,12 +78,7 @@ func Reduce[T any, R any](items []T, initial R, reducer func(R, T) R) R {
 }
 
 func Any[T any](items []T, predicate func(T) bool) bool {
-	for _, item := range items {
-		if predicate(item) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(items, predicate)
 }
 
 func All[T any](items []T, predicate func(T) bool) bool {

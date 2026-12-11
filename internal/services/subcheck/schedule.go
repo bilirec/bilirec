@@ -80,10 +80,7 @@ func computeSchedule(roomCount int, p scheduleParams) schedule {
 		shards = p.maxShards
 	}
 
-	interval := time.Duration(shards*p.tickSecs) * time.Second
-	if interval < p.minInterval {
-		interval = p.minInterval
-	}
+	interval := max(time.Duration(shards*p.tickSecs)*time.Second, p.minInterval)
 	if interval > p.maxInterval {
 		interval = p.maxInterval
 	}

@@ -152,7 +152,7 @@ func RoomRecordingDirs(outputDir string, roomID int) []string {
 			continue
 		}
 		name := entry.Name()
-		if i := strings.LastIndex(name, "-"); i >= 0 && name[i+1:] == want {
+		if _, after, ok := strings.CutLast(name, "-"); ok && after == want {
 			dirs = append(dirs, filepath.Join(outputDir, name))
 		}
 	}

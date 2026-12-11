@@ -263,7 +263,7 @@ func runHighRateWriteLeak(t *testing.T, format string, n int) {
 	runtime.ReadMemStats(&ms)
 	startTotal := ms.TotalAlloc
 	start := time.Now()
-	for i := 0; i < n; i++ {
+	for range n {
 		sess.handleDanmaku(raw)
 	}
 	close(sess.msgCh)
@@ -331,7 +331,7 @@ func TestSession_DropPolicy_BoundedMemory(t *testing.T) {
 	capacity := cap(sess.msgCh)
 
 	baselineAlloc, _, _ := snapshotHeap(true)
-	for i := 0; i < danmakuPerfFloodMessages; i++ {
+	for range danmakuPerfFloodMessages {
 		sess.handleDanmaku(raw)
 	}
 	dropped := sess.dropped.Load()
@@ -376,7 +376,7 @@ func TestSession_RotateUnderLoad_NoLeak(t *testing.T) {
 
 	totalMsgs := 0
 	for round := 1; round <= danmakuPerfRotateRounds; round++ {
-		for i := 0; i < danmakuPerfRotateBatch; i++ {
+		for range danmakuPerfRotateBatch {
 			sess.handleDanmaku(raw)
 			totalMsgs++
 		}
@@ -391,7 +391,7 @@ func TestSession_RotateUnderLoad_NoLeak(t *testing.T) {
 		}
 		waitForRotation(t, sess, req.segmentStart, 5*time.Second)
 	}
-	for i := 0; i < danmakuPerfRotateBatch; i++ {
+	for range danmakuPerfRotateBatch {
 		sess.handleDanmaku(raw)
 		totalMsgs++
 	}
@@ -441,7 +441,7 @@ func TestSession_ConcurrentWriteLoops_NoLeak(t *testing.T) {
 
 	var wg sync.WaitGroup
 	sessions := make([]*session, danmakuPerfConcurrentSessions)
-	for i := 0; i < danmakuPerfConcurrentSessions; i++ {
+	for i := range danmakuPerfConcurrentSessions {
 		enc, err := NewFormatEncoder("jsonl")
 		if err != nil {
 			t.Fatal(err)
@@ -455,7 +455,7 @@ func TestSession_ConcurrentWriteLoops_NoLeak(t *testing.T) {
 		wg.Add(1)
 		go func(s *session) {
 			defer wg.Done()
-			for j := 0; j < danmakuPerfConcurrentMessages; j++ {
+			for range danmakuPerfConcurrentMessages {
 				s.handleDanmaku(raw)
 			}
 			close(s.msgCh)
@@ -495,7 +495,7 @@ func TestService_StartSessionCycles_NoLeak(t *testing.T) {
 	meta := RoomMeta{RoomID: 1, Uname: "u", Title: "t"}
 
 	baselineAlloc, _, baselineG := snapshotHeap(true)
-	for i := 0; i < danmakuPerfStartStopCycles; i++ {
+	for i := range danmakuPerfStartStopCycles {
 		enc, err := NewFormatEncoder("jsonl")
 		if err != nil {
 			t.Fatal(err)

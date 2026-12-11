@@ -18,7 +18,7 @@ func TestRoundRobin_OneSignalPerParticipant(t *testing.T) {
 
 	chans := make([]<-chan struct{}, n)
 	unregs := make([]func(), n)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		ch, unreg := rr.Register(nil)
 		chans[i] = ch
 		unregs[i] = unreg

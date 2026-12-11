@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func PrettyPrintJSON(v interface{}) string {
+func PrettyPrintJSON(v any) string {
 	bytes, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return fmt.Sprintf("%v", v)

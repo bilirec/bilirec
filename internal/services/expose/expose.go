@@ -231,8 +231,7 @@ func shouldFallbackToDefaultPort(addr string, err error) bool {
 		return true
 	}
 
-	var addrErr *net.AddrError
-	if errors.As(err, &addrErr) {
+	if addrErr, ok := errors.AsType[*net.AddrError](err); ok {
 		return strings.Contains(addrErr.Err, "missing port in address")
 	}
 

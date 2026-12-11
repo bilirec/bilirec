@@ -117,7 +117,7 @@ func TestBufferedStreamWriter_ShallowBacklogNoEnqueueWait(t *testing.T) {
 	}
 
 	chunk := make([]byte, 512)
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		if _, err := pipe.Process(ctx, chunk); err != nil {
 			t.Fatalf("process %d: %v", i, err)
 		}

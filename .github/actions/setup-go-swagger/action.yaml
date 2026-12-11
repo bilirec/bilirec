@@ -6,7 +6,7 @@ inputs:
   go-version:
     description: Go version to install.
     required: false
-    default: "1.26.10"
+    default: "1.27.4"
 
 runs:
   using: composite
@@ -33,7 +33,7 @@ runs:
 
     - name: Generate swagger docs
       shell: bash
-      run: swag init -g internal/modules/rest/rest.go -o docs
+      run: swag init -g internal/modules/rest/rest.go -o docs --ot json,yaml
 
     - name: Install dependencies
       shell: bash

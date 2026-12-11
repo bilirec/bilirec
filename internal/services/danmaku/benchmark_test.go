@@ -3,17 +3,16 @@ package danmaku
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/bilirec/bilirec/internal/modules/config"
-	"go.uber.org/fx"
 	"github.com/bilirec/bilirec/pkg/benchreport"
 	"github.com/bilirec/bilirec/pkg/logger"
-	"github.com/bytedance/sonic"
-	"github.com/bytedance/sonic/encoder"
+	"go.uber.org/fx"
 )
 
 // Danmaku parse/encode/write benchmarks. Reports ns/op, B/op, allocs/op, plus
@@ -214,9 +213,9 @@ func BenchmarkEnqueue_DropWhenFull(b *testing.B) {
 	}
 }
 
-// BenchmarkJSONLMarshalLibs compares stdlib json.Marshal, sonic.Marshal (new
-// []byte each call), and encoder.EncodeInto (appends into a reused buffer).
-// Production JSONL encoding uses EncodeInto.
+// BenchmarkJSONLMarshalLibs compares stdlib json marshal (new []byte each call)
+// with json/v2 MarshalWrite appending into a reused buffer. Production JSONL
+// encoding uses MarshalWrite via appendJSONLine.
 func BenchmarkJSONLMarshalLibs(b *testing.B) {
 	benchDanmakuSetup(b)
 	e, ok := parseDanmaku([]byte(perfDanmakuJSON))
@@ -245,11 +244,11 @@ func BenchmarkJSONLMarshalLibs(b *testing.B) {
 		}
 	})
 
-	b.Run("sonic_marshal", func(b *testing.B) {
+	b.Run("jsonv2_marshal", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; b.Loop(); i++ {
-			out, err := sonic.Marshal(line)
+			out, err := jsonv2.Marshal(line)
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -259,13 +258,14 @@ func BenchmarkJSONLMarshalLibs(b *testing.B) {
 		}
 	})
 
-	b.Run("sonic_encodeinto", func(b *testing.B) {
+	b.Run("jsonv2_marshalwrite", func(b *testing.B) {
 		buf := make([]byte, 0, 512)
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; b.Loop(); i++ {
 			buf = buf[:0]
-			if err := encoder.EncodeInto(&buf, line, 0); err != nil {
+			w := appendWriter{&buf}
+			if err := jsonv2.MarshalWrite(w, line); err != nil {
 				b.Fatal(err)
 			}
 			if len(buf) == 0 {

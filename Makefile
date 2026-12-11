@@ -96,6 +96,6 @@ android:
 		echo "--------------------------------------------------"; \
 		mkdir -p ./dist/android/$$ABI; \
 		CC="$$CLANG" GOOS=android GOARCH=$$GOARCH CGO_ENABLED=1 CGO_LDFLAGS="-L$$FFMPEGKIT_LIB_DIR -lffmpegkit" \
-			go build -buildmode=c-shared -ldflags "-checklinkname=0" \
+			go build -buildmode=c-shared \
 			-o ./dist/android/$$ABI/lib$(BINARY_NAME).so $(ANDROID_PKG); \
 	done

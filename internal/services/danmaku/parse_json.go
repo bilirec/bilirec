@@ -1,9 +1,9 @@
 package danmaku
 
 import (
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	"github.com/bytedance/sonic"
 	"github.com/tidwall/gjson"
 )
 
@@ -75,7 +75,7 @@ func unmarshalWSData[T any](raw []byte) (T, error) {
 	if !data.Exists() {
 		return v, fmt.Errorf("missing data")
 	}
-	if err := sonic.UnmarshalString(data.Raw, &v); err != nil {
+	if err := jsonv2.Unmarshal([]byte(data.Raw), &v, jsonv2.MatchCaseInsensitiveNames(true)); err != nil {
 		return v, fmt.Errorf("unmarshal data: %w", err)
 	}
 	return v, nil

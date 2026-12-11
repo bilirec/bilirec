@@ -130,7 +130,7 @@ func loginWithOrigin(t *testing.T, app *fiber.App, origin, user, pass string) *h
 }
 
 func cookieNameFromSetCookie(setCookie string) string {
-	part := strings.SplitN(setCookie, ";", 2)[0]
+	part, _, _ := strings.Cut(setCookie, ";")
 	name, _, ok := strings.Cut(part, "=")
 	if !ok {
 		return ""

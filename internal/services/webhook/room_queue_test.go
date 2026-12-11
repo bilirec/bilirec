@@ -38,7 +38,7 @@ func TestTrySendClosedReturnsRetry(t *testing.T) {
 func TestTrySendDropWhenChannelFull(t *testing.T) {
 	q := newRoomQueue()
 	body := testEnvelope(2, EventStreamStarted)
-	for i := 0; i < perRoomQueueCap; i++ {
+	for i := range perRoomQueueCap {
 		queued, retry := q.trySend(2, body)
 		if !queued || retry {
 			t.Fatalf("fill %d: queued=%v retry=%v", i, queued, retry)
@@ -264,7 +264,7 @@ func TestSameRoomMultipleEventsDrainedInOrder(t *testing.T) {
 	const roomID = 303
 	room := &bilibili.LiveRoomInfoDetail{RoomID: int64(roomID), Uname: "u", Title: "t"}
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		svc.StreamStarted(room)
 	}
 

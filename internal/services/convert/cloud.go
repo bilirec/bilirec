@@ -41,8 +41,8 @@ type cloudConvertManager struct {
 	client     *cloudconvert.Client
 	serializer *pool.Serializer
 	getActives GetActiveRecordings
-	deleter  *sourceDeleter
-	sidecars *serviceSidecars
+	deleter    *sourceDeleter
+	sidecars   *serviceSidecars
 
 	processing   ds.AtomicSet[string]
 	downloadPool *pool.BytesPool
@@ -298,7 +298,7 @@ func (c *cloudConvertManager) checkTaskStatusPeriodically(ctx context.Context, w
 						if err == cloudconvert.ErrTaskNotFound {
 							c.logger.Warnf("任务 id=%v 未找到，正在重新入队", id)
 							swg.Go(func() {
-								c.asyncOnFailed(queue, cloudconvert.TaskData{Message: utils.Ptr("任务未找到")})
+								c.asyncOnFailed(queue, cloudconvert.TaskData{Message: new("任务未找到")})
 							})
 						} else {
 							c.logger.Errorf("获取任务 id=%v 信息失败：%v", id, err)

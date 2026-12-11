@@ -14,10 +14,6 @@ func NilOrElse[T any](ptr *T, defaultValue T) T {
 	return *ptr
 }
 
-func Ptr[T any](v T) *T {
-	return &v
-}
-
 func EmptyOrElse(s string, defaultValue string) string {
 	if s == "" {
 		return defaultValue

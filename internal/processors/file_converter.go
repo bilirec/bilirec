@@ -57,7 +57,11 @@ func (p *FileConverterProcessor) Process(ctx context.Context, log logger.Logger,
 		return path, nil
 	}
 	p.oldPath = path
-	newFileName := utils.EmptyOrElse(p.destPath, path[0:strings.LastIndex(path, ".")]+p.format)
+	stem, _, ok := strings.CutLast(path, ".")
+	if !ok {
+		return path, fmt.Errorf("path %s 没有扩展名", path)
+	}
+	newFileName := utils.EmptyOrElse(p.destPath, stem+p.format)
 	convertCmd := exec.CommandContext(ctx,
 		"ffmpeg",
 		"-hide_banner",

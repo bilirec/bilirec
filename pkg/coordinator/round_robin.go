@@ -146,7 +146,7 @@ func (r *RoundRobin) loop() {
 			ticker.Reset(r.tickIntervalLocked())
 
 			start := r.rr
-			for i := 0; i < n; i++ {
+			for range n {
 				candidate := r.participants[r.rr]
 				r.rr = (r.rr + 1) % n
 				if r.isReady(candidate) {

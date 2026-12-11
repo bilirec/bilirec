@@ -48,10 +48,7 @@ func PrintTo(w io.Writer, title string, lines ...string) {
 func printLineTo(w io.Writer, width int, content string) {
 	const leftPadding = "  "
 	inner := leftPadding + content
-	padding := width - displayWidth(inner)
-	if padding < 0 {
-		padding = 0
-	}
+	padding := max(width-displayWidth(inner), 0)
 	fmt.Fprintf(w, "|%s%s|\n", inner, strings.Repeat(" ", padding))
 }
 

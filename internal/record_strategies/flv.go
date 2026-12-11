@@ -78,8 +78,7 @@ func (s *FlvStrategy) BuildPipeline(ctx context.Context, outputPath string, stat
 }
 
 func (s *FlvStrategy) HandleErr(err error) ErrHandleResult {
-	var headerChanged *flv.FlvHeaderChangedError
-	if errors.As(err, &headerChanged) {
+	if headerChanged, ok := errors.AsType[*flv.FlvHeaderChangedError](err); ok {
 		s.sharedFixer.ResetTimestampStore()
 		s.sharedFixer.ResetDedupCache()
 		state := &RotationState{

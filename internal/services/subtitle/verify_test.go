@@ -356,7 +356,7 @@ type vttCue struct {
 func parseVTTCues(t *testing.T, content string) []vttCue {
 	t.Helper()
 	var out []vttCue
-	for _, line := range strings.Split(content, "\n") {
+	for line := range strings.SplitSeq(content, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.Contains(line, "-->") {
 			continue

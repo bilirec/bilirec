@@ -52,9 +52,9 @@ func TestIsRetryableSegmentFetchErr(t *testing.T) {
 }
 
 func TestFetchSegmentWithRetry_NetworkErrorRetries(t *testing.T) {
-	var attempts int32
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&attempts, 1)
+		attempts.Add(1)
 		time.Sleep(200 * time.Millisecond)
 	}))
 	defer server.Close()
@@ -66,15 +66,15 @@ func TestFetchSegmentWithRetry_NetworkErrorRetries(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error after retries exhausted")
 	}
-	if got := atomic.LoadInt32(&attempts); got != 3 {
+	if got := attempts.Load(); got != 3 {
 		t.Fatalf("unexpected attempt count: got=%d want=3", got)
 	}
 }
 
 func TestFetchSegmentWithRetry_TimeoutThenSuccess(t *testing.T) {
-	var attempts int32
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := atomic.AddInt32(&attempts, 1)
+		n := attempts.Add(1)
 		if n < 2 {
 			time.Sleep(200 * time.Millisecond)
 			return
@@ -94,7 +94,7 @@ func TestFetchSegmentWithRetry_TimeoutThenSuccess(t *testing.T) {
 	if string(data) != "segment-bytes" {
 		t.Fatalf("unexpected data: %q", string(data))
 	}
-	if got := atomic.LoadInt32(&attempts); got != 2 {
+	if got := attempts.Load(); got != 2 {
 		t.Fatalf("unexpected attempt count: got=%d want=2", got)
 	}
 }
@@ -150,9 +150,9 @@ func TestFetchSegmentWithRetry_ChunkedWithoutContentLength(t *testing.T) {
 }
 
 func TestFetchSegmentWithRetry_StatusRetryThenSuccess(t *testing.T) {
-	var attempts int32
+	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := atomic.AddInt32(&attempts, 1)
+		n := attempts.Add(1)
 		if n < 3 {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -172,7 +172,7 @@ func TestFetchSegmentWithRetry_StatusRetryThenSuccess(t *testing.T) {
 	if string(data) != "segment-after-retry" {
 		t.Fatalf("unexpected data: %q", string(data))
 	}
-	if got := atomic.LoadInt32(&attempts); got != 3 {
+	if got := attempts.Load(); got != 3 {
 		t.Fatalf("unexpected attempt count: got=%d want=3", got)
 	}
 }

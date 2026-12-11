@@ -15,7 +15,7 @@
 
 // @BasePath /
 //
-//go:generate swag init -g rest.go -o ../../docs
+//go:generate swag init -g rest.go -o ../../docs --ot json,yaml
 package rest
 
 import (
@@ -32,15 +32,12 @@ import (
 
 	"github.com/bilirec/bilirec/pkg/logger"
 
-	_ "github.com/bilirec/bilirec/docs"
 	"github.com/bilirec/bilirec/internal/modules/config"
 	"github.com/bilirec/bilirec/utils"
 
 	"go.uber.org/fx"
 
 	jwt "github.com/gofiber/contrib/v3/jwt"
-	"github.com/gofiber/contrib/v3/swagger"
-	jwtlib "github.com/golang-jwt/jwt/v5"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/extractors"
 	"github.com/gofiber/fiber/v3/middleware/cors"
@@ -48,6 +45,7 @@ import (
 	logging "github.com/gofiber/fiber/v3/middleware/logger"
 	"github.com/gofiber/fiber/v3/middleware/pprof"
 	"github.com/gofiber/fiber/v3/middleware/recover"
+	jwtlib "github.com/golang-jwt/jwt/v5"
 )
 
 const jwtTokenKey = "jwtToken"
@@ -101,19 +99,15 @@ func provider(ls fx.Lifecycle, cfg *config.Config) *fiber.App {
 	}))
 
 	if swaggerPath, ok := resolveSwaggerFilePath(); ok {
-		app.Use(swagger.New(swagger.Config{
-			BasePath: "/",
-			FilePath: swaggerPath,
-			Path:     "/",
-			Title:    "BiliRec API Documentation",
-		}))
+		registerSwaggerSpec(app, swaggerPath)
 	} else {
 		log.Warn("swagger 文件未找到，禁用 swagger 路由")
-		// androidlib 未提供 swagger，根路由不存在；客戶端健康探測會持續產生 404 日誌。
-		app.Get("/", func(c fiber.Ctx) error {
-			return c.SendString("OK")
-		})
 	}
+
+	// 根路徑固定作為健康探測端點；生產環境不再提供 Swagger UI。
+	app.Get("/", func(c fiber.Ctx) error {
+		return c.SendString("OK")
+	})
 
 	app.Use(cors.New(restCORSConfig(cfg)))
 

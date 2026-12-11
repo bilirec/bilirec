@@ -350,7 +350,7 @@ func TestFlushLockedBufferedWriterConcurrentFlushStaggering(t *testing.T) {
 	var mu sync.Mutex
 
 	// Initialize writers with timing recorders and individual locks
-	for i := 0; i < numWriters; i++ {
+	for i := range numWriters {
 		recorders[i] = &flushTimingRecorder{writerID: i}
 		locks[i] = &flushTrackingLock{
 			writerID: i,
@@ -370,13 +370,13 @@ func TestFlushLockedBufferedWriterConcurrentFlushStaggering(t *testing.T) {
 	writeErrs := make(chan error, numWriters)
 
 	// Launch 10 concurrent writers
-	for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+	for writerIdx := range numWriters {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
 			data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
 
-			for i := 0; i < numWrites; i++ {
+			for i := range numWrites {
 				if _, err := writers[idx].Write(data); err != nil {
 					writeErrs <- err
 					return
@@ -432,7 +432,7 @@ func TestFlushLockedBufferedWriterConcurrentFlushStaggering(t *testing.T) {
 	t.Logf("  - Total flush events: %d", len(events))
 
 	// Check that flushes are reasonably distributed
-	for writerID := 0; writerID < numWriters; writerID++ {
+	for writerID := range numWriters {
 		count := flushCountPerWriter[writerID]
 		t.Logf("    Writer %d: %d flushes, %.2f µs lock time",
 			writerID, count, float64(lockDurationPerWriter[writerID])/1000)
@@ -444,7 +444,7 @@ func TestFlushLockedBufferedWriterConcurrentFlushStaggering(t *testing.T) {
 
 	// Verify data integrity
 	totalBytesWritten := int64(0)
-	for i := 0; i < numWriters; i++ {
+	for i := range numWriters {
 		bytesOut := int64(0)
 		for _, flush := range recorders[i].GetFlushes() {
 			bytesOut += int64(flush.bytesOut)
@@ -537,7 +537,7 @@ func TestBuffioWriterConcurrentFlushStaggering(t *testing.T) {
 	flushSequence := make(chan flushEvent, numWriters*numWrites)
 
 	// Initialize writers with tracking locks
-	for i := 0; i < numWriters; i++ {
+	for i := range numWriters {
 		recorders[i] = &flushTimingRecorder{writerID: i}
 		locks[i] = &flushTrackingLock{
 			writerID: i,
@@ -555,13 +555,13 @@ func TestBuffioWriterConcurrentFlushStaggering(t *testing.T) {
 	writeErrs := make(chan error, numWriters)
 
 	// Launch 10 concurrent writers
-	for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+	for writerIdx := range numWriters {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
 			data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
 
-			for i := 0; i < numWrites; i++ {
+			for i := range numWrites {
 				if _, err := writers[idx].Write(data); err != nil {
 					writeErrs <- err
 					return
@@ -614,7 +614,7 @@ func TestBuffioWriterConcurrentFlushStaggering(t *testing.T) {
 	t.Logf("  - Total flush events: %d (comparing to expected %d)", len(events), numWriters*11)
 	t.Logf("  - Flush distribution per writer:")
 
-	for writerID := 0; writerID < numWriters; writerID++ {
+	for writerID := range numWriters {
 		count := flushCountPerWriter[writerID]
 		t.Logf("    Writer %d: %d flushes", writerID, count)
 	}
@@ -660,7 +660,7 @@ func TestComparisonFlushLockedVsBuffio(t *testing.T) {
 		// Use a SHARED lock so all writers serialize their flushes
 		var sharedFlushLock sync.Mutex
 
-		for i := 0; i < numWriters; i++ {
+		for i := range numWriters {
 			wrappedRecorder := &concurrencyTrackingRecorder{
 				underlying:           &flushTimingRecorder{writerID: i},
 				concurrentFlushes:    &concurrentFlushes,
@@ -671,12 +671,12 @@ func TestComparisonFlushLockedVsBuffio(t *testing.T) {
 		}
 
 		var wg sync.WaitGroup
-		for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+		for writerIdx := range numWriters {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
 				data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
-				for i := 0; i < numWrites; i++ {
+				for i := range numWrites {
 					writers[idx].Write(data)
 					if i%5 == 0 {
 						writers[idx].Flush()
@@ -705,7 +705,7 @@ func TestComparisonFlushLockedVsBuffio(t *testing.T) {
 		locks := make([]sync.Locker, numWriters)
 		flushSequence := make(chan flushEvent, numWriters*numWrites)
 
-		for i := 0; i < numWriters; i++ {
+		for i := range numWriters {
 			recorders[i] = &flushTimingRecorder{writerID: i}
 			locks[i] = &flushTrackingLock{
 				writerID: i,
@@ -719,12 +719,12 @@ func TestComparisonFlushLockedVsBuffio(t *testing.T) {
 		}
 
 		var wg sync.WaitGroup
-		for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+		for writerIdx := range numWriters {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
 				data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
-				for i := 0; i < numWrites; i++ {
+				for i := range numWrites {
 					writers[idx].Write(data)
 					if i%5 == 0 {
 						writers[idx].Flush()
@@ -781,7 +781,7 @@ func detectSimultaneousFlushGroups(events []flushEvent) [][]int {
 	groups := [][]int{}
 	currentWriters := make(map[int]bool)
 
-	for i := 0; i < len(events); i++ {
+	for i := range events {
 		writerID := events[i].writerID
 
 		// If this writer is already in current group, it means a new flush from same writer
@@ -862,7 +862,7 @@ func TestFlushLockedBufferedWriterTrueSerialFlushing(t *testing.T) {
 	var sharedFlushLock sync.Mutex
 
 	// Create writers with a serializing writer that tracks concurrency
-	for i := 0; i < numWriters; i++ {
+	for i := range numWriters {
 		recorder := &concurrencyTrackingWriter{
 			writerID:             i,
 			concurrentFlushes:    &concurrentFlushes,
@@ -873,13 +873,13 @@ func TestFlushLockedBufferedWriterTrueSerialFlushing(t *testing.T) {
 	}
 
 	// Launch concurrent writers
-	for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+	for writerIdx := range numWriters {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
 			data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
 
-			for i := 0; i < numWrites; i++ {
+			for i := range numWrites {
 				writers[idx].Write(data)
 				if i%5 == 0 {
 					writers[idx].Flush()
@@ -921,7 +921,7 @@ func TestFlushLockedBufferedWriterWithIndependentLocks(t *testing.T) {
 	var wg sync.WaitGroup
 
 	// Create writers with INDEPENDENT locks (the problem!)
-	for i := 0; i < numWriters; i++ {
+	for i := range numWriters {
 		recorder := &concurrencyTrackingWriter{
 			writerID:             i,
 			concurrentFlushes:    &concurrentFlushes,
@@ -934,13 +934,13 @@ func TestFlushLockedBufferedWriterWithIndependentLocks(t *testing.T) {
 	}
 
 	// Launch concurrent writers
-	for writerIdx := 0; writerIdx < numWriters; writerIdx++ {
+	for writerIdx := range numWriters {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
 			data := bytes.Repeat([]byte{byte('A' + idx)}, bytesPerWrite)
 
-			for i := 0; i < numWrites; i++ {
+			for i := range numWrites {
 				writers[idx].Write(data)
 				if i%5 == 0 {
 					writers[idx].Flush()

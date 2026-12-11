@@ -109,10 +109,7 @@ func rateLimitMessage(retryAfterSecs int) string {
 		return "GitHub 检查请求过于频繁，请稍后重试，或直接打开 Release 页面查看"
 	}
 
-	minutes := (retryAfterSecs + 59) / 60
-	if minutes < 1 {
-		minutes = 1
-	}
+	minutes := max((retryAfterSecs+59)/60, 1)
 	return fmt.Sprintf(
 		"GitHub 检查请求过于频繁，请约 %d 分钟后重试，或直接打开 Release 页面查看",
 		minutes,

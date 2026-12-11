@@ -808,9 +808,10 @@ func RunConcurrentFormatRecordTest(t *testing.T, specs ...ConcurrentFormatRecord
 		t.Fatal("no recording specs")
 	}
 
-	label := specs[0].Format
+	var label strings.Builder
+	label.WriteString(specs[0].Format)
 	for i := 1; i < len(specs); i++ {
-		label += "_" + specs[i].Format
+		label.WriteString("_" + specs[i].Format)
 	}
 
 	sess := NewSession(t)
@@ -834,9 +835,9 @@ func RunConcurrentFormatRecordTest(t *testing.T, specs ...ConcurrentFormatRecord
 		}
 	}
 
-	t.Logf("concurrent format record: label=%s rooms=%v", label, rooms)
+	t.Logf("concurrent format record: label=%s rooms=%v", label.String(), rooms)
 
-	startPhase, err := sess.Monitor.BeginPhase(label + "_start")
+	startPhase, err := sess.Monitor.BeginPhase(label.String() + "_start")
 	if err != nil {
 		t.Fatalf("begin start phase: %v", err)
 	}
@@ -847,13 +848,11 @@ func RunConcurrentFormatRecordTest(t *testing.T, specs ...ConcurrentFormatRecord
 	for i := range recordings {
 		rec := recordings[i]
 		spec := specs[i]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-startGate
 			err := sess.Recorder.Start(rec.roomID, recorder.WithStreamOptions(bilibili.WithProfiles(spec.Profile)))
 			resultCh <- ConcurrentStartResult{Room: rec.roomID, Err: err}
-		}()
+		})
 	}
 	close(startGate)
 	wg.Wait()
@@ -872,7 +871,7 @@ func RunConcurrentFormatRecordTest(t *testing.T, specs ...ConcurrentFormatRecord
 		recordings[i].outputPath = WaitForOutputPathAfterStart(t, sess.Recorder, recordings[i].roomID)
 	}
 
-	_ = sess.Monitor.RunRecordingProfiledWait(t, label+"_recording", IntegrationRecordDuration())
+	_ = sess.Monitor.RunRecordingProfiledWait(t, label.String()+"_recording", IntegrationRecordDuration())
 	during := sess.Monitor.SnapshotMemory(t, "during_recording", false)
 	LogMemoryDelta(t, baseline, during)
 
@@ -886,8 +885,8 @@ func RunConcurrentFormatRecordTest(t *testing.T, specs ...ConcurrentFormatRecord
 	afterStop := sess.Monitor.SnapshotMemory(t, "after_stop", false)
 	LogMemoryDelta(t, during, afterStop)
 
-	afterCleanup := sess.Monitor.SnapshotMemoryReleased(t, label+"_after_cleanup")
-	AssertRecordingMemoryReleased(t, baseline, afterCleanup, MemoryBudgetForSessions(len(specs), label))
+	afterCleanup := sess.Monitor.SnapshotMemoryReleased(t, label.String()+"_after_cleanup")
+	AssertRecordingMemoryReleased(t, baseline, afterCleanup, MemoryBudgetForSessions(len(specs), label.String()))
 
 	sess.Monitor.LogAnalysisHints(t)
 
@@ -948,13 +947,11 @@ func RunZZZFinalConcurrentRecordTest(t *testing.T, profile bilibili.StreamProfil
 	var wg sync.WaitGroup
 	for _, roomID := range rooms {
 		rid := roomID
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-startGate
 			err := sess.Recorder.Start(rid, startOpts...)
 			resultCh <- ConcurrentStartResult{Room: rid, Err: err}
-		}()
+		})
 	}
 	close(startGate)
 	wg.Wait()
