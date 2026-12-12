@@ -1,6 +1,6 @@
 name: Setup Go And Swagger
 
-description: Setup Go toolchain, optional ffmpeg, generate swagger docs, and download dependencies.
+description: Setup Go toolchain, generate swagger docs, and download dependencies.
 
 inputs:
   go-version:

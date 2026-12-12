@@ -13,6 +13,7 @@ on:
       - 'go.sum'
       - '.github/workflows/test.yaml'
       - '.github/workflows/push-docker.yaml'
+      - '.github/actions/**'
   pull_request:
     branches:
       - '**'
@@ -22,24 +23,27 @@ on:
       - 'go.sum'
       - '.github/workflows/test.yaml'
       - '.github/workflows/push-docker.yaml'
+      - '.github/actions/**'
   workflow_dispatch:
 
 jobs:
   unit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
           go-version: '1.27.4'
 
+      # A download outage must not fail the job: playability checks self-skip.
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
+        continue-on-error: true
 
       - name: Run unit tests
-        uses: robherley/go-test-action@v0
+        uses: robherley/go-test-action@v1
         env:
           BILIBILI_LOGIN_MODE: anonymous
           RECORDER_TEST_PROFILE_DIR: ${{ runner.temp }}/recorder-profiles/integration
@@ -72,9 +76,9 @@ jobs:
           retention-days: 30
 
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - id: internal-modules-metrics
@@ -131,15 +135,17 @@ jobs:
             pkg: ./internal/services/preview
             run: ^TestPreviewMediaDuringRecord_FMP4$
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
           go-version: '1.27.4'
 
+      # A download outage must not fail the job: playability checks self-skip.
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
+        continue-on-error: true
 
       - name: Run integration tests (${{ matrix.id }})
         id: integration_test
@@ -172,7 +178,7 @@ jobs:
           retention-days: 30
 
   soak:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -186,18 +192,20 @@ jobs:
           - id: danmaku-jsonl-3way
             test_arguments: './internal/services/danmaku -tags integration -timeout 30m -run ^TestZZZ_Final_Concurrent3WayDanmakuJsonlRecord$ -count=1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
         with:
           go-version: '1.27.4'
 
+      # A download outage must not fail the job: playability checks self-skip.
       - name: Setup FFmpeg
         uses: ./.github/actions/setup-ffmpeg
+        continue-on-error: true
 
       - name: Run soak test (${{ matrix.id }})
-        uses: robherley/go-test-action@v0
+        uses: robherley/go-test-action@v1
         env:
           BILIBILI_LOGIN_MODE: anonymous
           OUTPUT_DIR: ${{ runner.temp }}/recorder-records/zzz/${{ matrix.id }}

@@ -24,9 +24,9 @@ on:
 
 jobs:
   test_program:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Prepare Go and swagger docs
         uses: ./.github/actions/setup-go-swagger
@@ -35,7 +35,7 @@ jobs:
 
       - name: Run tests
         id: test
-        uses: robherley/go-test-action@v0
+        uses: robherley/go-test-action@v1
         env:
           BILIBILI_LOGIN_MODE: anonymous
         with:
@@ -44,9 +44,9 @@ jobs:
   publish_docker:
     needs: [ test_program ]
     if: "!contains(github.event.head_commit.message, 'wip')"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
       - name: Set up Docker Buildx

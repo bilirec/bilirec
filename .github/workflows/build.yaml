@@ -24,7 +24,7 @@ on:
 
 jobs:
   build_linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         goarch: [ "amd64", "arm64" ]
@@ -98,7 +98,7 @@ jobs:
           path: ./dist/${{ env.artifact_name }}-windows.exe
 
   build_darwin:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         goarch: [ "amd64", "arm64" ]
@@ -139,7 +139,7 @@ jobs:
           path: ./dist/${{ env.artifact_name }}-darwin-${{ matrix.goarch }}
 
   build_android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       FFMPEGKIT_AAR_URL: https://repo1.maven.org/maven2/com/antonkarpenko/ffmpeg-kit-min/2.1.0/ffmpeg-kit-min-2.1.0.aar
     strategy:
@@ -168,7 +168,7 @@ jobs:
 
       - name: Cache FFmpegKit JNI libs
         id: cache-ffmpegkit
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .cache/ffmpeg-kit/jni
           key: ${{ runner.os }}-ffmpegkit-2.1.0-jni
@@ -257,7 +257,7 @@ jobs:
           path: ./dist/lib${{ env.artifact_name }}-android-${{ matrix.target.abi }}.so
 
   upload_release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [ build_windows, build_linux, build_darwin, build_android ]
     if: github.event_name == 'release'
     strategy:
