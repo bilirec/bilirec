@@ -1,6 +1,6 @@
 module github.com/bilirec/bilirec
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/CuteReimu/bilibili/v2 v2.5.1
