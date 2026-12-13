@@ -69,7 +69,7 @@ func TestPreviewMediaAudioOnlyFLV(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 			continue
 		}
-		if resp.StatusCode == http.StatusConflict {
+		if resp.StatusCode == http.StatusNotFound {
 			resp.Body.Close()
 			time.Sleep(200 * time.Millisecond)
 			continue
@@ -111,8 +111,8 @@ func TestPreviewMediaAudioOnlyFLV(t *testing.T) {
 	idle := getPreviewMedia(t, context.Background(), baseURL, roomID, 5*time.Second)
 	if idle != nil {
 		defer idle.Body.Close()
-		if idle.StatusCode != http.StatusConflict {
-			t.Fatalf("GET /media after stop: status=%d want %d", idle.StatusCode, http.StatusConflict)
+		if idle.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET /media after stop: status=%d want %d", idle.StatusCode, http.StatusNotFound)
 		}
 	}
 }
@@ -151,8 +151,8 @@ func runPreviewMediaDuringRecord(t *testing.T, profile bilibili.StreamProfile, f
 	idle := getPreviewMedia(t, context.Background(), baseURL, roomID, 5*time.Second)
 	if idle != nil {
 		defer idle.Body.Close()
-		if idle.StatusCode != http.StatusConflict {
-			t.Fatalf("GET /media after stop: status=%d want %d", idle.StatusCode, http.StatusConflict)
+		if idle.StatusCode != http.StatusNotFound {
+			t.Fatalf("GET /media after stop: status=%d want %d", idle.StatusCode, http.StatusNotFound)
 		}
 	}
 
@@ -250,7 +250,7 @@ func soakPreviewMedia(t *testing.T, sess *recording.Session, baseURL string, roo
 			time.Sleep(200 * time.Millisecond)
 			continue
 		}
-		if resp.StatusCode == http.StatusConflict {
+		if resp.StatusCode == http.StatusNotFound {
 			resp.Body.Close()
 			time.Sleep(200 * time.Millisecond)
 			continue

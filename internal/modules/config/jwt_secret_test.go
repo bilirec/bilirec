@@ -298,7 +298,6 @@ func TestProvider_PopulatesJWTSecretBeforeStartHook(t *testing.T) {
 	t.Setenv("JWT_SECRET", "")
 	t.Setenv("PRODUCTION_MODE", "false")
 	t.Setenv("FRONTEND_URLS", "")
-	t.Setenv("FRONTEND_URL", "")
 	t.Setenv("USERNAME", "")
 	t.Setenv("PASSWORD", "")
 	t.Setenv("VIEWER_USERNAME", "")
