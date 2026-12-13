@@ -126,7 +126,7 @@ func parseRoomID(ctx fiber.Ctx) (int, error) {
 
 func mapPreviewError(err error) error {
 	if errors.Is(err, pvs.ErrNotRecording) {
-		return fiber.NewError(fiber.StatusConflict, err.Error())
+		return fiber.NewError(fiber.StatusNotFound, err.Error())
 	}
 	return fiber.NewError(fiber.StatusInternalServerError, err.Error())
 }

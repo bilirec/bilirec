@@ -108,19 +108,18 @@ func (r *Controller) resolveRoomID(ctx fiber.Ctx) error {
 }
 
 // @Summary Get multiple room informations
-// @Description Get detailed information about multiple Bilibili live rooms. Provide roomIDs either via query parameter or JSON payload.
+// @Description Get detailed information about multiple Bilibili live rooms.
 // @Tags room
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param roomIDs query string false "Comma-separated Room IDs (use this OR payload)"
-// @Param payload body BatchRoomIDsRequest false "JSON payload, e.g. {\"roomIDs\":[123,456,789]} (use this OR roomIDs query)"
+// @Param payload body BatchRoomIDsRequest true "JSON payload, e.g. {\"room_ids\":[123,456,789]}"
 // @Success 200 {object} map[string]bilibili.LiveRoomInfoDetail "Map of Room ID to Room information"
 // @Failure 400 {string} string "Invalid room IDs"
 // @Failure 500 {string} string "Internal server error"
 // @Router /room/infos [post]
 func (r *Controller) getRoomInfos(ctx fiber.Ctx) error {
-	roomIds, err := utils.ParseRoomIDs(ctx.Query("roomIDs", ""), ctx.Body())
+	roomIds, err := utils.ParseRoomIDs(ctx.Body())
 	if err != nil {
 		log.Warnf("无法解析 roomIds：%v", err)
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
@@ -167,18 +166,17 @@ func (r *Controller) getLiveStatus(ctx fiber.Ctx) error {
 }
 
 // @Summary Check batch live status
-// @Description Check if multiple Bilibili live streams are currently live. Provide roomIDs either via query parameter or JSON payload.
+// @Description Check if multiple Bilibili live streams are currently live.
 // @Tags room
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param roomIDs query string false "Comma-separated Room IDs (use this OR payload)"
-// @Param payload body BatchRoomIDsRequest false "JSON payload, e.g. {\"roomIDs\":[123,456,789]} (use this OR roomIDs query)"
+// @Param payload body BatchRoomIDsRequest true "JSON payload, e.g. {\"room_ids\":[123,456,789]}"
 // @Success 200 {object} map[string]bool "Live statuses map"
 // @Failure 400 {string} string "Invalid room IDs"
 // @Router /room/lives [post]
 func (r *Controller) getLiveStatuses(ctx fiber.Ctx) error {
-	roomIds, err := utils.ParseRoomIDs(ctx.Query("roomIDs", ""), ctx.Body())
+	roomIds, err := utils.ParseRoomIDs(ctx.Body())
 	if err != nil {
 		log.Warnf("无法解析 roomIds：%v", err)
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())

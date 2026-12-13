@@ -14,10 +14,9 @@ func TestResolvedFromStartRecordingRequest_streamProfilesArray(t *testing.T) {
 	arr := []string{"hls-ts"}
 	merged := resolvedFromStartRecordingRequest(StartRecordingRequest{
 		StreamProfiles: &arr,
-		StreamProfile:  new("http-flv"),
 	})
-	if merged.streamProfileRaw != "" {
-		t.Fatal("stream_profile string should be ignored when array is set")
+	if !merged.hasStreamProfile {
+		t.Fatal("expected stream profiles")
 	}
 	if len(merged.streamProfilesFromJSON) != 1 || merged.streamProfilesFromJSON[0] != "hls-ts" {
 		t.Fatalf("unexpected profiles: %v", merged.streamProfilesFromJSON)
@@ -81,17 +80,11 @@ func TestRecordStartOptionsFromResolved_streamProfiles(t *testing.T) {
 	})
 }
 
-func TestParseStartRecordingParams_queryOnly(t *testing.T) {
+func TestParseStartRecordingParams_missingBody(t *testing.T) {
 	app := fiber.New()
 	app.Post("/record/:roomID/start", func(c fiber.Ctx) error {
-		resolved, err := parseStartRecordingParams(c)
-		if err != nil {
-			return err
-		}
-		if resolved.durationMinutes != 10 || !resolved.recordDanmaku || !resolved.hasStreamProfile {
-			return fiber.NewError(fiber.StatusTeapot, "unexpected resolved params")
-		}
-		return c.SendStatus(http.StatusOK)
+		_, err := parseStartRecordingParams(c)
+		return err
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/record/1/start?duration_minutes=10&record_danmaku=true&stream_profile=http-flv", nil)
@@ -99,7 +92,7 @@ func TestParseStartRecordingParams_queryOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusBadRequest {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status %d body %s", resp.StatusCode, body)
 	}
@@ -169,22 +162,5 @@ func TestParseStartRecordingParams_jsonIgnoresQuery(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status %d", resp.StatusCode)
-	}
-}
-
-func TestParseStartRecordingParams_invalidQueryQn(t *testing.T) {
-	app := fiber.New()
-	app.Post("/start", func(c fiber.Ctx) error {
-		_, err := parseStartRecordingParams(c)
-		return err
-	})
-
-	req := httptest.NewRequest(http.MethodPost, "/start?qn=abc", nil)
-	resp, err := app.Test(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("status %d want 400", resp.StatusCode)
 	}
 }

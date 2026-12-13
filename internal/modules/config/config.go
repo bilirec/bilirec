@@ -88,17 +88,17 @@ type Config struct {
 	CloudConvertThreshold int64
 	CloudConvertApiKey    string
 
-	PublicBaseUrl     string
-	FrontendURLs      []string // CORS AllowOrigins (normalized origins)
-	WebPushSubscriber string
-	NotifySSEToken              string
+	PublicBaseUrl       string
+	FrontendURLs        []string // CORS AllowOrigins (normalized origins)
+	WebPushSubscriber   string
+	NotifySSEToken      string
 	NotifyMetricsAlerts bool
-	WebhookURLs                 string // newline-separated BililiveRecorder v2 webhook targets
-	Username           string
-	PasswordHash       string
-	ViewerUsername     string
-	ViewerPasswordHash string
-	JwtSecret          string
+	WebhookURLs         string // newline-separated BililiveRecorder v2 webhook targets
+	Username            string
+	PasswordHash        string
+	ViewerUsername      string
+	ViewerPasswordHash  string
+	JwtSecret           string
 
 	ServerCrt string
 	ServerKey string
@@ -306,7 +306,7 @@ func provider(lc fx.Lifecycle) (*Config, error) {
 		danmakuWriterSyncPeriod:            utils.MustAtoi(utils.EmptyOrElse(os.Getenv("DANMAKU_WRITER_SYNC_PERIOD_SECS"), "0")),             // 0 = disabled; sync only on Close() to minimize SD card wear
 		danmakuChanBufferSize:              utils.MustAtoi(utils.EmptyOrElse(os.Getenv("DANMAKU_CHAN_BUFFER_SIZE"), "256")),                  // message slots per room; overflow policy decides drop vs block
 		danmakuBytesPoolSize:               utils.MustAtoi(utils.EmptyOrElse(os.Getenv("DANMAKU_BYTES_POOL_SIZE"), "4096")),                  // 4KB per fragment buffer
-		PreviewMediaMaxQueuedBytes:         utils.MustAtoi(utils.EmptyOrElse(os.Getenv("PREVIEW_MEDIA_MAX_QUEUED_BYTES"), "4194304")),         // 4MB per preview viewer outbound queue
+		PreviewMediaMaxQueuedBytes:         utils.MustAtoi(utils.EmptyOrElse(os.Getenv("PREVIEW_MEDIA_MAX_QUEUED_BYTES"), "4194304")),        // 4MB per preview viewer outbound queue
 	}
 
 	ReadOnly = &GlobalReadOnly{config: c}
@@ -384,15 +384,7 @@ func parseCommaSeparatedValues(raw string) []string {
 const defaultFrontendOrigin = "https://app.bilirec.org"
 
 func parseFrontendURLs() ([]string, error) {
-	primary := strings.TrimSpace(os.Getenv("FRONTEND_URLS"))
-	alias := strings.TrimSpace(os.Getenv("FRONTEND_URL"))
-
-	raw := primary
-	if raw == "" {
-		raw = alias
-	} else if alias != "" {
-		log.Warn("FRONTEND_URLS 已设置，忽略 FRONTEND_URL 别名")
-	}
+	raw := strings.TrimSpace(os.Getenv("FRONTEND_URLS"))
 	if raw == "" {
 		raw = defaultFrontendOrigin
 	}

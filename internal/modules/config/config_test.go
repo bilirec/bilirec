@@ -25,8 +25,6 @@ func TestParseLocalLogsOverflow(t *testing.T) {
 
 func TestParseFrontendURLs(t *testing.T) {
 	t.Setenv("FRONTEND_URLS", "")
-	t.Setenv("FRONTEND_URL", "")
-
 	got, err := parseFrontendURLs()
 	if err != nil {
 		t.Fatal(err)
@@ -38,8 +36,6 @@ func TestParseFrontendURLs(t *testing.T) {
 
 func TestParseFrontendURLs_primarySingle(t *testing.T) {
 	t.Setenv("FRONTEND_URLS", "https://app.bilirec.org/")
-	t.Setenv("FRONTEND_URL", "")
-
 	got, err := parseFrontendURLs()
 	if err != nil {
 		t.Fatal(err)
@@ -51,8 +47,6 @@ func TestParseFrontendURLs_primarySingle(t *testing.T) {
 
 func TestParseFrontendURLs_primaryMultiple(t *testing.T) {
 	t.Setenv("FRONTEND_URLS", "https://app.bilirec.org, https://bilirec.example.com")
-	t.Setenv("FRONTEND_URL", "")
-
 	got, err := parseFrontendURLs()
 	if err != nil {
 		t.Fatal(err)
@@ -68,36 +62,8 @@ func TestParseFrontendURLs_primaryMultiple(t *testing.T) {
 	}
 }
 
-func TestParseFrontendURLs_aliasOnly(t *testing.T) {
-	t.Setenv("FRONTEND_URLS", "")
-	t.Setenv("FRONTEND_URL", "https://legacy.example.com")
-
-	got, err := parseFrontendURLs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0] != "https://legacy.example.com" {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestParseFrontendURLs_primaryWinsOverAlias(t *testing.T) {
-	t.Setenv("FRONTEND_URLS", "https://primary.example.com")
-	t.Setenv("FRONTEND_URL", "https://ignored.example.com")
-
-	got, err := parseFrontendURLs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0] != "https://primary.example.com" {
-		t.Fatalf("got %v", got)
-	}
-}
-
 func TestParseFrontendURLs_dedupe(t *testing.T) {
 	t.Setenv("FRONTEND_URLS", "https://app.bilirec.org,https://app.bilirec.org/foo")
-	t.Setenv("FRONTEND_URL", "")
-
 	got, err := parseFrontendURLs()
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +75,6 @@ func TestParseFrontendURLs_dedupe(t *testing.T) {
 
 func TestParseFrontendURLs_invalid(t *testing.T) {
 	t.Setenv("FRONTEND_URLS", "not-a-url")
-	t.Setenv("FRONTEND_URL", "")
-
 	_, err := parseFrontendURLs()
 	if err == nil {
 		t.Fatal("expected error")

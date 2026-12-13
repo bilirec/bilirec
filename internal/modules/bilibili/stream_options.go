@@ -185,7 +185,7 @@ func NormalizeStreamProfiles(raw []string) ([]StreamProfile, error) {
 	return out, nil
 }
 
-// ParseStreamProfiles parses a comma-separated stream_profile query value into a
+// ParseStreamProfiles parses a comma-separated stream profile list into a
 // deduplicated allow-list. Empty / whitespace-only input returns (nil, nil).
 func ParseStreamProfiles(raw string) ([]StreamProfile, error) {
 	raw = strings.TrimSpace(raw)
