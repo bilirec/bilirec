@@ -6,7 +6,7 @@ require (
 	github.com/CuteReimu/bilibili/v2 v2.5.1
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/VictoriaMetrics/metrics v1.44.0
-	github.com/andybalholm/brotli v1.2.2
+	github.com/andybalholm/brotli v1.2.8
 	github.com/fatedier/frp v0.72.1
 	github.com/go-resty/resty/v2 v2.17.1
 	github.com/gobwas/ws v1.4.0
