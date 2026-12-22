@@ -160,7 +160,7 @@ ENV BILIBILI_LOGIN_MODE=controller \
     NOTIFY_SSE_TOKEN= \
     NOTIFY_METRICS_ALERTS=false \
     WEBHOOK_URLS= \
-    JWT_SECRET=bilirec_secret \
+    JWT_SECRET= \
     DEBUG=false \
     PRODUCTION_MODE=false \
     CHECK_UPDATE=true \
@@ -197,6 +197,12 @@ ENV BILIBILI_LOGIN_MODE=controller \
 # When unset, API authentication is disabled.
 # Example in docker run:
 #   -e USERNAME=admin -e PASSWORD=changeme
+#
+# Transitional JWT_SECRET override (planned for future deprecation):
+# Leave empty (recommended): bilirec auto-generates a 32-byte random secret on first start
+# and persists it to SECRET_DIR/_jwt_secret (0600) whenever that file does not exist.
+# The JWT_SECRET env var is kept temporarily for transition (e.g. legacy configs or
+# multi-instance deployments without a shared SECRET_DIR) and will be phased out later.
 #
 # Optional HTTPS configuration (SERVER_CRT and SERVER_KEY):
 # When both are set, fiber will use HTTPS
