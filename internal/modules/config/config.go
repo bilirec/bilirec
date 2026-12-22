@@ -98,7 +98,10 @@ type Config struct {
 	PasswordHash       string
 	ViewerUsername     string
 	ViewerPasswordHash string
-	JwtSecret          string
+	// JwtSecret is resolved from SECRET_DIR/_jwt_secret (auto-generated when absent).
+	// The JWT_SECRET env var override is retained only as a transitional compatibility
+	// parameter and is planned to be deprecated and removed in a future release.
+	JwtSecret string
 
 	ServerCrt string
 	ServerKey string
@@ -194,6 +197,17 @@ func provider(lc fx.Lifecycle) (*Config, error) {
 	frpBaseDomain := utils.EmptyOrElse(os.Getenv("FRP_BASE_DOMAIN"), officialFRPDomain)
 	frpToken := resolveFRPToken(frpServer, frpBaseDomain)
 
+	secretDir := utils.EmptyOrElse(os.Getenv("SECRET_DIR"), "secrets")
+	productionMode := os.Getenv("PRODUCTION_MODE") == "true"
+
+	// TODO(deprecation): JWT_SECRET env var is retained temporarily for transition.
+	// Future versions will remove JWT_SECRET and rely solely on SECRET_DIR/_jwt_secret
+	// auto-generated on first start when the file does not exist.
+	jwtSecret, err := resolveJWTSecret(secretDir, os.Getenv("JWT_SECRET"), productionMode)
+	if err != nil {
+		return nil, err
+	}
+
 	c := &Config{
 		BilibiliLoginMode:        strings.ToLower(strings.TrimSpace(utils.EmptyOrElse(os.Getenv("BILIBILI_LOGIN_MODE"), "controller"))),
 		Host:                     strings.TrimSpace(os.Getenv("HOST")),
@@ -234,7 +248,7 @@ func provider(lc fx.Lifecycle) (*Config, error) {
 			utils.EmptyOrElse(os.Getenv("RECORDING_RECOVERY_DURATION"), "preserve"),
 		)),
 		OutputDir:                          utils.EmptyOrElse(os.Getenv("OUTPUT_DIR"), "records"),
-		SecretDir:                          utils.EmptyOrElse(os.Getenv("SECRET_DIR"), "secrets"),
+		SecretDir:                          secretDir,
 		DatabaseDir:                        utils.EmptyOrElse(os.Getenv("DATABASE_DIR"), "database"),
 		CloudConvertThreshold:              utils.MustAtoi64(utils.EmptyOrElse(os.Getenv("CLOUDCONVERT_THRESHOLD"), "1073741824")), // 1 GB
 		CloudConvertApiKey:                 os.Getenv("CLOUDCONVERT_API_KEY"),                                                      // empty to disable
@@ -253,11 +267,11 @@ func provider(lc fx.Lifecycle) (*Config, error) {
 		PasswordHash:                       string(passwordHash),
 		ViewerUsername:                     viewerUsername,
 		ViewerPasswordHash:                 string(viewerPasswordHash),
-		JwtSecret:                          utils.EmptyOrElse(os.Getenv("JWT_SECRET"), "bilirec_secret"),
+		JwtSecret:                          jwtSecret,
 		ServerCrt:                          os.Getenv("SERVER_CRT"),
 		ServerKey:                          os.Getenv("SERVER_KEY"),
 		Debug:                              debug,
-		ProductionMode:                     os.Getenv("PRODUCTION_MODE") == "true",
+		ProductionMode:                     productionMode,
 		SilentAccessLog:                    os.Getenv("SILENT_ACCESS_LOG") == "true",
 		MinDiskSpaceBytes:                  utils.MustAtoi64(utils.EmptyOrElse(os.Getenv("MIN_DISK_SPACE_BYTES"), "5368709120")), // 5GB
 		CloudConvertCheckIntervalSecs:      utils.MustAtoi(utils.EmptyOrElse(os.Getenv("CLOUDCONVERT_CHECK_INTERVAL_SECS"), "180")),
