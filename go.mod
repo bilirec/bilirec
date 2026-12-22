@@ -9,7 +9,7 @@ require (
 	github.com/andybalholm/brotli v1.2.8
 	github.com/fatedier/frp v0.72.1
 	github.com/go-resty/resty/v2 v2.17.1
-	github.com/gobwas/ws v1.4.0
+	github.com/gobwas/ws v1.6.1
 	github.com/gofiber/contrib/v3/jwt v1.0.0-rc.1
 	github.com/gofiber/fiber/v3 v3.3.0
 	github.com/golang-jwt/jwt/v5 v5.3.0
@@ -46,7 +46,6 @@ require (
 	github.com/go-jose/go-jose/v4 v4.1.9 // indirect
 	github.com/go-ole/go-ole v1.2.6 // indirect
 	github.com/gobwas/httphead v0.1.0 // indirect
-	github.com/gobwas/pool v0.2.1 // indirect
 	github.com/gofiber/schema v1.7.1 // indirect
 	github.com/gofiber/utils/v2 v2.0.6 // indirect
 	github.com/golang/snappy v0.0.4 // indirect
