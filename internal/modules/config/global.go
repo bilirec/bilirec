@@ -373,5 +373,10 @@ func (g *GlobalReadOnly) Validate() error {
 	if g.config.FRPEnabled && g.config.FRPHttps && (g.config.ServerCrt == "" || g.config.ServerKey == "") {
 		return fmt.Errorf("配置无效：当 FRP_ENABLED=true 且 FRP_HTTPS=true 时，必须同时设置 SERVER_CRT 和 SERVER_KEY 以启用 Fiber HTTPS；否则 FRP HTTPS 后端协议不匹配会导致 FRP 失败。请设置 SERVER_CRT 和 SERVER_KEY，或将 FRP_HTTPS=false，或禁用 FRP")
 	}
+	if g.config.ProductionMode {
+		if err := validateJWTSecret(g.config.JwtSecret, true); err != nil {
+			return err
+		}
+	}
 	return nil
 }
