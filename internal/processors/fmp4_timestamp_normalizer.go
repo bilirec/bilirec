@@ -19,9 +19,10 @@ type TimelineGap struct {
 // segments in place so concatenated segments keep monotonic decode timelines.
 type Fmp4TimestampNormalizerProcessor struct {
 	bases                  *map[uint32]uint64
-	lastRawTfdt            map[uint32]uint64
+	timeline               *hls.FragmentTimeline
 	timescales             map[uint32]uint32
 	onGap                  func(TimelineGap)
+	warnedNoTimescales     bool
 	segmentCount           uint64
 	normalizedSegmentCount uint64
 	normalizedTfdtTotal    uint64
@@ -38,8 +39,9 @@ func (p *Fmp4TimestampNormalizerProcessor) Open(_ context.Context, _ logger.Logg
 	p.segmentCount = 0
 	p.normalizedSegmentCount = 0
 	p.normalizedTfdtTotal = 0
-	p.lastRawTfdt = make(map[uint32]uint64)
+	p.timeline = hls.NewFragmentTimeline()
 	p.timescales = nil
+	p.warnedNoTimescales = false
 	return nil
 }
 
@@ -64,11 +66,14 @@ func (p *Fmp4TimestampNormalizerProcessor) Process(_ context.Context, log logger
 		p.timescales = ts
 	}
 
-	if gap := hls.NoteFragmentTimeline(data, p.timescales, p.lastRawTfdt); gap > 0 {
+	if gap := p.noteTimeline(data); gap > 0 {
 		log.Warnf("fmp4：检测到媒体时间轴跳变（delta=%v，seg=%d）", gap, segmentNo)
 		if p.onGap != nil {
 			p.onGap(TimelineGap{Delta: gap})
 		}
+	} else if len(p.timescales) == 0 && !p.warnedNoTimescales {
+		p.warnedNoTimescales = true
+		log.Warnf("fmp4：尚未从 init 分片学到 timescale，媒体时间轴跳变将无法检测（seg=%d）", segmentNo)
 	}
 
 	if normalized := hls.NormalizeFragmentTimestamps(data, *p.bases); normalized > 0 {
@@ -88,3 +93,12 @@ func (p *Fmp4TimestampNormalizerProcessor) Process(_ context.Context, log logger
 }
 
 func (p *Fmp4TimestampNormalizerProcessor) Close() error { return nil }
+
+// --- private: methods, then package helpers ---
+
+func (p *Fmp4TimestampNormalizerProcessor) noteTimeline(data []byte) time.Duration {
+	if p.timeline == nil {
+		p.timeline = hls.NewFragmentTimeline()
+	}
+	return p.timeline.Note(data, p.timescales)
+}

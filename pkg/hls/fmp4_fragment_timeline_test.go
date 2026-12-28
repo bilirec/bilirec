@@ -6,24 +6,94 @@ import (
 	"time"
 )
 
-func TestNoteFragmentTimelineForwardGap(t *testing.T) {
-	last := map[uint32]uint64{1: 0}
-	// +11s at timescale 1000 => delta ticks 11000
-	moof := buildTestMoof(1, 11000, 0)
-	gap := NoteFragmentTimeline(moof, map[uint32]uint32{1: 1000}, last)
+func TestFragmentTimelineForwardGap(t *testing.T) {
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 1000}
+
+	// 11s at timescale 1000 with no learned cadence yet => absolute threshold.
+	if gap := timeline.Note(buildTestMoof(1, 0, 0), timescales); gap != 0 {
+		t.Fatalf("first fragment must not report a gap, got %v", gap)
+	}
+	gap := timeline.Note(buildTestMoof(1, 11000, 0), timescales)
 	if gap < 11*time.Second {
 		t.Fatalf("expected forward gap >= 11s, got %v", gap)
 	}
 }
 
-func TestNoteFragmentTimelineUsesPerTrackTimescale(t *testing.T) {
+func TestFragmentTimelineUsesPerTrackTimescale(t *testing.T) {
 	// 11s of video at 12800. Dividing by the audio timescale (44100) yields ~3.2s,
 	// which is under the forward threshold and would report no gap.
-	last := map[uint32]uint64{1: 0}
-	moof := buildTestMoof(1, 11*12800, 0)
-	gap := NoteFragmentTimeline(moof, map[uint32]uint32{1: 12800, 2: 44100}, last)
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 12800, 2: 44100}
+
+	timeline.Note(buildTestMoof(1, 0, 0), timescales)
+	gap := timeline.Note(buildTestMoof(1, 11*12800, 0), timescales)
 	if gap < 11*time.Second || gap >= 12*time.Second {
 		t.Fatalf("video gap = %v, want about 11s", gap)
+	}
+}
+
+func TestFragmentTimelineReportsLossBeyondOneSegment(t *testing.T) {
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 1000}
+
+	// Learn a 1s cadence from four normal fragments.
+	for i := range int64(4) {
+		timeline.Note(buildTestMoof(1, uint32(i*1000), 0), timescales)
+	}
+
+	// 3000 -> 7000 is a 4s advance: one segment is still on disk, so 3s is lost.
+	gap := timeline.Note(buildTestMoof(1, 7000, 0), timescales)
+	if gap < 2900*time.Millisecond || gap > 3100*time.Millisecond {
+		t.Fatalf("lost media = %v, want about 3s", gap)
+	}
+}
+
+func TestFragmentTimelineToleratesJitter(t *testing.T) {
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 1000}
+
+	// Sub-second jitter around a 1s cadence is normal encoder behaviour.
+	steps := []uint32{900, 1100, 1000, 1050, 950, 1020}
+	raw := uint32(0)
+	timeline.Note(buildTestMoof(1, raw, 0), timescales)
+	for _, step := range steps {
+		raw += step
+		if gap := timeline.Note(buildTestMoof(1, raw, 0), timescales); gap != 0 {
+			t.Fatalf("jitter step %dms reported gap %v", step, gap)
+		}
+	}
+}
+
+func TestFragmentTimelineIgnoresBackwardJump(t *testing.T) {
+	// A tfdt rewind is a clock reset the normalizer realigns, not lost media.
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 1000}
+
+	timeline.Note(buildTestMoof(1, 5000, 0), timescales)
+	if gap := timeline.Note(buildTestMoof(1, 0, 0), timescales); gap != 0 {
+		t.Fatalf("expected backward jump to report no gap, got %v", gap)
+	}
+	// The rewind still moves the reference point forward for the next fragment.
+	if gap := timeline.Note(buildTestMoof(1, 12000, 0), timescales); gap == 0 {
+		t.Fatal("expected a gap after the rewind reference was updated")
+	}
+}
+
+func TestFragmentTimelineSkipsWithoutTimescales(t *testing.T) {
+	timeline := NewFragmentTimeline()
+	timeline.Note(buildTestMoof(1, 0, 0), nil)
+	if gap := timeline.Note(buildTestMoof(1, 50000, 0), nil); gap != 0 {
+		t.Fatalf("expected no gap without timescales, got %v", gap)
+	}
+}
+
+func TestFragmentTimelineZeroValueUsable(t *testing.T) {
+	var timeline FragmentTimeline
+	timescales := map[uint32]uint32{1: 1000}
+	timeline.Note(buildTestMoof(1, 0, 0), timescales)
+	if gap := timeline.Note(buildTestMoof(1, 20000, 0), timescales); gap == 0 {
+		t.Fatal("expected a gap from a zero-value tracker")
 	}
 }
 
@@ -52,23 +122,12 @@ func TestSegmentHasMoov(t *testing.T) {
 	}
 }
 
-func TestNoteFragmentTimelineNormalStep(t *testing.T) {
-	last := map[uint32]uint64{1: 0}
-	moof := buildTestMoof(1, 2000, 0)
-	if gap := NoteFragmentTimeline(moof, map[uint32]uint32{1: 1000}, last); gap != 0 {
+func TestFragmentTimelineNormalStep(t *testing.T) {
+	timeline := NewFragmentTimeline()
+	timescales := map[uint32]uint32{1: 1000}
+	timeline.Note(buildTestMoof(1, 0, 0), timescales)
+	if gap := timeline.Note(buildTestMoof(1, 2000, 0), timescales); gap != 0 {
 		t.Fatalf("expected no gap for 2s step, got %v", gap)
-	}
-}
-
-func TestNoteFragmentTimelineBackwardIsNotAGap(t *testing.T) {
-	// A 5s tfdt rewind is a clock reset the normalizer realigns, not lost media.
-	last := map[uint32]uint64{1: 5000}
-	moof := buildTestMoof(1, 0, 0)
-	if gap := NoteFragmentTimeline(moof, map[uint32]uint32{1: 1000}, last); gap != 0 {
-		t.Fatalf("expected backward jump to report no gap, got %v", gap)
-	}
-	if last[1] != 0 {
-		t.Fatalf("backward jump should still update last tfdt, got %d", last[1])
 	}
 }
 
@@ -130,7 +189,7 @@ func buildTestMoof(trackID uint32, tfdtV0 uint32, version byte) []byte {
 
 	moofPayload := traf
 	moof := make([]byte, 8+len(moofPayload))
-	binary.BigEndian.PutUint32(moof[0:4], uint32(8+len(moofPayload)))
+	binary.BigEndian.PutUint32(moof[0:4], uint32(len(moof)))
 	binary.BigEndian.PutUint32(moof[4:8], boxTypeMoof)
 	copy(moof[8:], moofPayload)
 	return moof
