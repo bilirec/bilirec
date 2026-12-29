@@ -111,6 +111,55 @@ func TestFmp4TimestampNormalizer_RefreshesTimescalesOnNewInit(t *testing.T) {
 	}
 }
 
+// A rotated file starts with media only: the box guard consumed the init that
+// triggered the rotation. The seed keeps gap detection working in the new file.
+func TestFmp4TimestampNormalizer_SeedsTimescalesFromPendingInit(t *testing.T) {
+	bases := map[uint32]uint64{}
+	var reported time.Duration
+	proc := &Fmp4TimestampNormalizerProcessor{
+		bases:    &bases,
+		onGap:    func(g TimelineGap) { reported = g.Delta },
+		seedInit: buildNormalizerTestInit(1, 1000),
+	}
+	ctx := context.Background()
+	log := logger.Named("test")
+	if err := proc.Open(ctx, log); err != nil {
+		t.Fatal(err)
+	}
+	if proc.timescales[1] != 1000 {
+		t.Fatalf("seed init timescales not applied: %#v", proc.timescales)
+	}
+
+	// The new file's first fragment only establishes the reference.
+	if _, err := proc.Process(ctx, log, buildNormalizerTestMoof(1, 500000)); err != nil {
+		t.Fatal(err)
+	}
+	if reported != 0 {
+		t.Fatalf("first fragment must not report a gap, got %v", reported)
+	}
+
+	if _, err := proc.Process(ctx, log, buildNormalizerTestMoof(1, 512000)); err != nil {
+		t.Fatal(err)
+	}
+	if reported < 11*time.Second {
+		t.Fatalf("expected gap from seeded timescales, got %v", reported)
+	}
+
+	// Reopening must re-seed instead of keeping timescales from the last file.
+	if _, err := proc.Process(ctx, log, buildNormalizerTestInit(1, 90000)); err != nil {
+		t.Fatal(err)
+	}
+	if proc.timescales[1] != 90000 {
+		t.Fatalf("live init did not refresh timescales: %#v", proc.timescales)
+	}
+	if err := proc.Open(ctx, log); err != nil {
+		t.Fatal(err)
+	}
+	if proc.timescales[1] != 1000 {
+		t.Fatalf("reopen did not restore seeded timescales: %#v", proc.timescales)
+	}
+}
+
 // Media-only input before any init must not panic and must not report gaps.
 func TestFmp4TimestampNormalizer_NoInitNoGap(t *testing.T) {
 	bases := map[uint32]uint64{}

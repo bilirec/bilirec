@@ -40,7 +40,7 @@ func (s *HlsFmp4Strategy) BuildPipeline(ctx context.Context, outputPath string, 
 	return pipeline.New(
 		processors.NewSegmentDedup(),
 		processors.NewFmp4BoxGuard(&s.bases, &s.lastInit),
-		processors.NewFmp4TimestampNormalizer(&s.bases, onGap),
+		processors.NewFmp4TimestampNormalizer(&s.bases, onGap, pendingInit),
 		processors.NewFmp4InitWriter(pendingInit),
 		processors.NewBufferedStreamWriter(
 			outputPath,

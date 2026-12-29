@@ -21,6 +21,7 @@ type Fmp4TimestampNormalizerProcessor struct {
 	bases                  *map[uint32]uint64
 	timeline               *hls.FragmentTimeline
 	timescales             map[uint32]uint32
+	seedInit               []byte
 	onGap                  func(TimelineGap)
 	warnedNoTimescales     bool
 	segmentCount           uint64
@@ -28,10 +29,18 @@ type Fmp4TimestampNormalizerProcessor struct {
 	normalizedTfdtTotal    uint64
 }
 
-func NewFmp4TimestampNormalizer(bases *map[uint32]uint64, onGap func(TimelineGap)) *pipeline.ProcessorInfo[[]byte] {
+// NewFmp4TimestampNormalizer returns a processor that measures timeline gaps and
+// rewrites tfdt decode times. seedInit is the init segment carried across a file
+// rotation: the box guard consumes that init before it reaches this processor, so
+// without the seed the new file could never learn its timescales.
+func NewFmp4TimestampNormalizer(bases *map[uint32]uint64, onGap func(TimelineGap), seedInit []byte) *pipeline.ProcessorInfo[[]byte] {
 	return pipeline.NewProcessorInfo(
 		"fmp4-timestamp-normalizer",
-		&Fmp4TimestampNormalizerProcessor{bases: bases, onGap: onGap},
+		&Fmp4TimestampNormalizerProcessor{
+			bases:    bases,
+			onGap:    onGap,
+			seedInit: append([]byte(nil), seedInit...),
+		},
 	)
 }
 
@@ -40,7 +49,7 @@ func (p *Fmp4TimestampNormalizerProcessor) Open(_ context.Context, _ logger.Logg
 	p.normalizedSegmentCount = 0
 	p.normalizedTfdtTotal = 0
 	p.timeline = hls.NewFragmentTimeline()
-	p.timescales = nil
+	p.timescales = hls.TrackTimescalesFromInit(p.seedInit)
 	p.warnedNoTimescales = false
 	return nil
 }
