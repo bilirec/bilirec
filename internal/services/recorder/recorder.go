@@ -251,7 +251,7 @@ func (r *Service) rotate(roomId int, ch <-chan []byte, strategy rs.RecordStrateg
 		}
 		pipe.AddProcessors(r.preview.Tap(roomId, outputPath, strategy.FileExtension(), info.isAudioOnly.Load()))
 		// 字幕在写盘和预览之后：解析失败或变慢不能挡住当前 chunk 的录像与预览。
-		if info.startOptions.recordSubtitle && !info.isAudioOnly.Load() && info.liveSubtitleEnabled.Load() {
+		if info.startOptions.recordSubtitle && !info.isAudioOnly.Load() {
 			pipe.AddProcessors(r.subtitles.NewPipelineProcessor(outputPath))
 		}
 
