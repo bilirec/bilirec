@@ -102,9 +102,12 @@ func (r *RoundRobin) ensureLoopLocked() {
 	if r.running {
 		return
 	}
-	r.stop = make(chan struct{})
+	stop := make(chan struct{})
+	r.stop = stop
 	r.running = true
-	go r.loop()
+	// Compute the first interval while still holding r.mu; loop runs on its own
+	// goroutine and must not read participants or cyclePeriod unsynchronized.
+	go r.loop(stop, r.tickIntervalLocked())
 }
 
 func (r *RoundRobin) tickIntervalLocked() time.Duration {
@@ -119,17 +122,25 @@ func (r *RoundRobin) tickIntervalLocked() time.Duration {
 	return d
 }
 
+// isReady reports whether p can receive a signal. It runs while r.mu is held,
+// so a ready callback must be non-blocking and must not call back into
+// RoundRobin (SetCyclePeriod, Register, unregister would self-deadlock) or take
+// a lock that another ready callback could already hold.
 func (r *RoundRobin) isReady(p *participant) bool {
 	return p.ready == nil || p.ready()
 }
 
-func (r *RoundRobin) loop() {
-	ticker := time.NewTicker(r.tickIntervalLocked())
+// loop runs the tick loop until stop is closed. stop is passed by value so a
+// later Register cannot swap r.stop underneath a running loop and strand it
+// waiting on a channel that will never be closed. interval is the first tick
+// interval, computed by the caller under r.mu.
+func (r *RoundRobin) loop(stop <-chan struct{}, interval time.Duration) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-r.stop:
+		case <-stop:
 			return
 		case <-ticker.C:
 			var target *participant
