@@ -78,6 +78,17 @@ type Service struct {
 	ctx   context.Context
 	wg    sync.WaitGroup
 	reser tx.Coordinator[int]
+
+	// stopObserver is set once by the owner (subcheck) before the recorder starts
+	// serving; read-only afterwards. It fires when Stop actually tears down a task.
+	stopObserver func(roomID int)
+}
+
+// SetStopObserver registers a callback invoked after Stop removes a recording
+// task. Process shutdown cancels the recorder context without calling Stop, so
+// it never fires for a graceful exit.
+func (r *Service) SetStopObserver(fn func(roomID int)) {
+	r.stopObserver = fn
 }
 
 func NewService(
@@ -196,6 +207,9 @@ func (r *Service) Stop(roomId int) bool {
 		r.m.RecordingStopped(roomId)
 		r.emitSessionEnded(info)
 		r.m.UnregisterRecorderRoom(roomId)
+		if r.stopObserver != nil {
+			r.stopObserver(roomId)
+		}
 	} else {
 		log.Warnf("未找到房间 %d 的录制任务", roomId)
 	}

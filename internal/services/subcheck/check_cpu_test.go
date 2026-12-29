@@ -64,7 +64,7 @@ func TestSubcheck_FullTick_CPUSpike_Live(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin cpu phase failed: %v", err)
 	}
-	sess.subcheck.tryStartAllAutoRecordRooms()
+	sess.subcheck.tryStartAllAutoRecordRooms(false)
 	report := phase.end(t)
 	sess.monitor.writeResult(t, "before", len(validated), report)
 	sess.monitor.maybeLogTop(t, report.ProfilePath)
@@ -94,7 +94,7 @@ func TestSubcheck_ShardTick_CPUSpike_Live(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin cpu phase failed: %v", err)
 	}
-	sess.subcheck.tryStartShardAutoRecordRooms(0, shardCount)
+	sess.subcheck.tryStartShardAutoRecordRooms(0, shardCount, false)
 	report := phase.end(t)
 	sess.monitor.writeResult(t, "after", len(validated), report)
 	sess.monitor.maybeLogTop(t, report.ProfilePath)
@@ -249,13 +249,14 @@ func newSubcheckTestSession(t *testing.T) *subcheckTestSession {
 	}
 
 	service := &Service{
-		m:              &metrics.Exporter{},
-		subSvc:         subSvc,
-		roomSvc:        roomSvc,
-		notifySvc:      notifySvc,
-		bucket:         bucket,
-		sessionKeys:    xsync.NewMap[int, string](),
-		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
+		m:               &metrics.Exporter{},
+		subSvc:          subSvc,
+		roomSvc:         roomSvc,
+		notifySvc:       notifySvc,
+		bucket:          bucket,
+		sessionKeys:     xsync.NewMap[int, string](),
+		lastStopReasons: xsync.NewMap[int, string](),
+		autoStartRetry:  xsync.NewMap[int, autoStartRetry](),
 	}
 
 	return &subcheckTestSession{
