@@ -45,7 +45,7 @@ func connectHLS(
 		streamInfo.Qn,
 		chunkPool,
 		releaseChunkPool,
-		req.OnSegmentGap,
+		segmentGapReporter(req.OnSegmentGap, profile),
 	)
 	if hlsErr != nil {
 		if errors.Is(hlsErr, context.Canceled) || ctx.Err() != nil {
@@ -130,4 +130,14 @@ func hlsFetchM3u8URL(
 		}
 		return "", nil
 	}
+}
+
+// segmentGapReporter decides whether playlist sequence holes are reported as
+// collapsed media time. fMP4 measures the same loss from tfdt inside the write
+// pipeline, so reporting the playlist estimate too would count it twice.
+func segmentGapReporter(onSegmentGap func(time.Duration), profile bilibili.StreamProfile) func(time.Duration) {
+	if profile == bilibili.ProfileHLSFMP4 {
+		return nil
+	}
+	return onSegmentGap
 }
