@@ -1,3 +1,5 @@
+//go:build integration
+
 package subcheck
 
 import (
@@ -73,7 +75,7 @@ type soakSession struct {
 //   - crash: recording task vanished, no stop flag -> resume
 //   - stopped by code: flag persisted -> stay stopped
 //   - live ended: bucket key removed -> nothing to resume
-func TestSubcheck_Soak_RestartResumesAutoRecord(t *testing.T) {
+func TestSubcheckIntegration_RestartResumesAutoRecord(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping subcheck restart soak in short mode")
 	}
@@ -169,7 +171,7 @@ func TestSubcheck_Soak_RestartResumesAutoRecord(t *testing.T) {
 
 // TestSubcheck_Soak_StopHookWritesFlag drives the recorder stop hook through a
 // real recorder and checks the flag survives a full restart.
-func TestSubcheck_Soak_StopHookWritesFlag(t *testing.T) {
+func TestSubcheckIntegration_StopHookWritesFlag(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping subcheck stop-hook soak in short mode")
 	}
@@ -227,7 +229,7 @@ func TestSubcheck_Soak_StopHookWritesFlag(t *testing.T) {
 // TestSubcheck_Soak_LegacyRecordsMigrate guards the compatibility paths under
 // repeated reloads: legacy values must converge to the current format and keep
 // their meaning.
-func TestSubcheck_Soak_LegacyRecordsMigrate(t *testing.T) {
+func TestSubcheckIntegration_LegacyRecordsMigrate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping subcheck legacy migration soak in short mode")
 	}
@@ -298,7 +300,7 @@ func TestSubcheck_Soak_LegacyRecordsMigrate(t *testing.T) {
 //  4. a further restart must keep resuming without re-announcing the live
 //
 // Skipped when no live room with a usable stream can be resolved.
-func TestSubcheck_Soak_RecordThenRestartResumesAndNotifies(t *testing.T) {
+func TestSubcheckIntegration_RecordThenRestartResumesAndNotifies(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live subcheck restart soak in short mode")
 	}
@@ -376,7 +378,7 @@ func TestSubcheck_Soak_RecordThenRestartResumesAndNotifies(t *testing.T) {
 // TestSubcheck_Soak_StoppedSessionDoesNotNotifyAfterRestart is the counterpart
 // guard: a real recording stopped by code must stay stopped and silent across a
 // restart.
-func TestSubcheck_Soak_StoppedSessionDoesNotNotifyAfterRestart(t *testing.T) {
+func TestSubcheckIntegration_StoppedSessionDoesNotNotifyAfterRestart(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live subcheck stopped-notification soak in short mode")
 	}
