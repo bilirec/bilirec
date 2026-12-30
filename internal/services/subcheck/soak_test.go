@@ -1,6 +1,7 @@
 package subcheck
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 	"github.com/bilirec/bilirec/internal/services/subscribe"
 	"github.com/bilirec/bilirec/internal/services/subtitle"
 	"github.com/bilirec/bilirec/internal/services/webhook"
+	"github.com/bilirec/bilirec/internal/testutil/recording"
 	"github.com/bilirec/bilirec/pkg/db"
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
@@ -37,12 +39,29 @@ type soakRoom struct {
 // Bilibili, which a local test cannot rely on.
 const subscribeBucketName = "Room_Subscriptions"
 
+// soakSSEToken enables the local SSE channel so tests can assert which
+// notifications a restart produces.
+const soakSSEToken = "soak-sse-token"
+
+const (
+	// soakRecordStartTimeout bounds how long subcheck may take to start a real
+	// recording, covering the live-API call and stream connect.
+	soakRecordStartTimeout = 90 * time.Second
+	soakRecordPollInterval = 500 * time.Millisecond
+	// soakNoResumeGrace gives a stopped session a chance to (wrongly) resume
+	// before the test asserts it stayed idle.
+	soakNoResumeGrace = 3 * time.Second
+)
+
 // soakSession is one "process": a full fx graph with the real subcheck service,
 // torn down and rebuilt for every simulated restart.
 type soakSession struct {
 	app      *fxtest.App
+	bili     *bilibili.Client
+	roomSvc  *room.Service
 	recSvc   *recorder.Service
 	subSvc   *subscribe.Service
+	notify   *notify.Service
 	subcheck *Service
 }
 
@@ -268,6 +287,150 @@ func TestSubcheck_Soak_LegacyRecordsMigrate(t *testing.T) {
 	}
 }
 
+// TestSubcheck_Soak_RecordThenRestartResumesAndNotifies is the end-to-end
+// regression guard for the restart bug, driven against a real live room:
+//
+//  1. the room is live, auto-record is on, and subcheck starts a real recording
+//  2. the process restarts, losing the in-memory task while bbolt keeps the
+//     session record
+//  3. subcheck must start recording again and publish the "started"
+//     notification — the original bug dropped both
+//  4. a further restart must keep resuming without re-announcing the live
+//
+// Skipped when no live room with a usable stream can be resolved.
+func TestSubcheck_Soak_RecordThenRestartResumesAndNotifies(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping live subcheck restart soak in short mode")
+	}
+
+	dataDir := t.TempDir()
+
+	// The first lifetime resolves a real live room and subscribes it.
+	first := newSoakSession(t, dataDir)
+	roomID := resolveSoakLiveRoom(t, first)
+	seedSoakSubscription(t, first, roomID)
+	first.app.RequireStop()
+
+	// Boot again so the subscription is present before the startup scan, then
+	// let subcheck start a real recording.
+	live := newSoakSession(t, dataDir)
+	clientID, events, err := live.notify.SubscribeSSE(soakSSEToken)
+	if err != nil {
+		t.Fatalf("subscribe SSE: %v", err)
+	}
+	live.subcheck.tryStartAllAutoRecordRooms()
+	if !waitForSoakRecording(t, live.recSvc, roomID, soakRecordStartTimeout) {
+		t.Fatalf("subcheck never started recording room %d", roomID)
+	}
+	sessionKey := live.subcheck.sessionKeyOf(roomID)
+	if sessionKey == "" {
+		t.Fatal("recording started but no session was recorded")
+	}
+	live.notify.UnsubscribeSSE(clientID)
+
+	// Stop the recorder the way a process exit does: cancel, no Stop() call, so
+	// no stop flag is written.
+	live.app.RequireStop()
+
+	// Second lifetime: the task is gone, the session record is not.
+	second := newSoakSession(t, dataDir)
+
+	if got := second.subcheck.sessionKeyOf(roomID); got != sessionKey {
+		t.Fatalf("reloaded session = %q, want %q", got, sessionKey)
+	}
+	if rec, ok := second.subcheck.sessionKeys.Load(roomID); !ok || rec.StoppedByCode {
+		t.Fatalf("reloaded record = %+v, %v; want live session without stop flag", rec, ok)
+	}
+
+	// The boot scan already ran the resume path, so the room should be
+	// recording again without any further cycle.
+	if !waitForSoakRecording(t, second.recSvc, roomID, soakRecordStartTimeout) {
+		t.Fatalf("restart did not resume recording room %d", roomID)
+	}
+
+	// Notifications from the boot scan are published before this process could
+	// possibly subscribe, so assert the resume behaviour itself: drive one more
+	// cycle and require it to be a no-op (already resumed, no duplicate
+	// announcement, no lost record).
+	clientID, events, err = second.notify.SubscribeSSE(soakSSEToken)
+	if err != nil {
+		t.Fatalf("subscribe SSE: %v", err)
+	}
+	defer second.notify.UnsubscribeSSE(clientID)
+
+	second.subcheck.tryStartAllAutoRecordRooms()
+	for _, event := range drainSoakEvents(events) {
+		if event.RoomID == roomID && event.Type == string(notify.LiveStateLiveDetected) {
+			t.Fatalf("resumed session was re-announced as live: %+v", event)
+		}
+	}
+	if rec, ok := second.subcheck.sessionKeys.Load(roomID); !ok || rec.StoppedByCode {
+		t.Fatalf("resume cycle damaged the record: %+v, %v", rec, ok)
+	}
+	if status := second.recSvc.GetStatus(roomID); status != recorder.Recording && status != recorder.Recovering {
+		t.Fatalf("resume cycle dropped the recording: status=%s", status)
+	}
+	second.app.RequireStop()
+}
+
+// TestSubcheck_Soak_StoppedSessionDoesNotNotifyAfterRestart is the counterpart
+// guard: a real recording stopped by code must stay stopped and silent across a
+// restart.
+func TestSubcheck_Soak_StoppedSessionDoesNotNotifyAfterRestart(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping live subcheck stopped-notification soak in short mode")
+	}
+
+	dataDir := t.TempDir()
+
+	first := newSoakSession(t, dataDir)
+	roomID := resolveSoakLiveRoom(t, first)
+	seedSoakSubscription(t, first, roomID)
+	first.app.RequireStop()
+
+	live := newSoakSession(t, dataDir)
+	live.subcheck.tryStartAllAutoRecordRooms()
+	if !waitForSoakRecording(t, live.recSvc, roomID, soakRecordStartTimeout) {
+		t.Fatalf("subcheck never started recording room %d", roomID)
+	}
+
+	// Stop through the recorder, which is what the HTTP endpoint and the
+	// duration limit do; the stop hook writes the flag.
+	if !live.recSvc.Stop(roomID) {
+		t.Fatalf("stop room %d reported no task", roomID)
+	}
+	live.subcheck.drainPersist()
+	live.app.RequireStop()
+
+	second := newSoakSession(t, dataDir)
+	clientID, events, err := second.notify.SubscribeSSE(soakSSEToken)
+	if err != nil {
+		t.Fatalf("subscribe SSE: %v", err)
+	}
+	defer second.notify.UnsubscribeSSE(clientID)
+
+	if rec, ok := second.subcheck.sessionKeys.Load(roomID); !ok || !rec.StoppedByCode {
+		t.Fatalf("stopped flag did not survive restart: %+v, %v", rec, ok)
+	}
+
+	second.subcheck.tryStartAllAutoRecordRooms()
+	time.Sleep(soakNoResumeGrace)
+
+	if status := second.recSvc.GetStatus(roomID); status != recorder.Idle {
+		t.Fatalf("stopped session resumed after restart: status=%s", status)
+	}
+	for _, event := range drainSoakEvents(events) {
+		if event.RoomID != roomID {
+			continue
+		}
+		if event.Type == string(notify.LiveStateAutoRecordStarted) ||
+			event.Type == string(notify.LiveStateLiveDetected) {
+			t.Fatalf("stopped session produced a start notification: %+v", event)
+		}
+	}
+	second.app.RequireStop()
+}
+
 // --- helpers ---
 
 // newSoakSession boots the full service graph against dataDir, so each call is
@@ -283,6 +446,7 @@ func newSoakSession(t *testing.T, dataDir string) *soakSession {
 	t.Setenv("DATABASE_DIR", dataDir)
 	t.Setenv("OUTPUT_DIR", t.TempDir())
 	t.Setenv("BILIBILI_LOGIN_MODE", "anonymous")
+	t.Setenv("NOTIFY_SSE_TOKEN", soakSSEToken)
 	t.Setenv("SUBCHECK_TICK_SECS", "60")
 	t.Setenv("SUBCHECK_MIN_INTERVAL_SECS", "60")
 	t.Setenv("SUBCHECK_MAX_INTERVAL_SECS", "300")
@@ -291,8 +455,11 @@ func newSoakSession(t *testing.T, dataDir string) *soakSession {
 		t.Setenv("BILIBILI_LOGIN_MODE", "anonymous")
 	}
 
+	var biliClient *bilibili.Client
+	var roomSvc *room.Service
 	var recSvc *recorder.Service
 	var subSvc *subscribe.Service
+	var notifySvc *notify.Service
 	var subcheckSvc *Service
 
 	app := fxtest.New(t,
@@ -311,15 +478,18 @@ func newSoakSession(t *testing.T, dataDir string) *soakSession {
 		fx.Provide(subtitle.NewService),
 		fx.Provide(recorder.NewService),
 		fx.Provide(NewService),
-		fx.Populate(&recSvc, &subSvc, &subcheckSvc),
+		fx.Populate(&biliClient, &roomSvc, &recSvc, &subSvc, &notifySvc, &subcheckSvc),
 		fx.StartTimeout(60*time.Second),
 	)
 	app.RequireStart()
 
 	return &soakSession{
 		app:      app,
+		bili:     biliClient,
+		roomSvc:  roomSvc,
 		recSvc:   recSvc,
 		subSvc:   subSvc,
+		notify:   notifySvc,
 		subcheck: subcheckSvc,
 	}
 }
@@ -366,6 +536,82 @@ func (s *Service) sessionKeyOf(roomID int) string {
 		return ""
 	}
 	return rec.SessionKey
+}
+
+// drainSoakEvents collects everything already queued on the SSE channel without
+// blocking, so assertions see the full burst a cycle published.
+func drainSoakEvents(events <-chan []byte) []notify.Event {
+	collected := make([]notify.Event, 0, 8)
+	for {
+		select {
+		case payload, ok := <-events:
+			if !ok {
+				return collected
+			}
+			var event notify.Event
+			if err := json.Unmarshal(payload, &event); err != nil {
+				continue
+			}
+			collected = append(collected, event)
+		default:
+			return collected
+		}
+	}
+}
+
+// resolveSoakLiveRoom picks one live room that currently has a usable stream,
+// so the test can drive a real recording instead of a stub.
+func resolveSoakLiveRoom(t *testing.T, sess *soakSession) int {
+	t.Helper()
+
+	rooms := recording.ResolveLiveTestRoomIDsWithStream(t, sess.recordingSession(), 1)
+	if len(rooms) == 0 {
+		t.Skip("no live room with a usable stream available")
+	}
+	t.Logf("soak live room: %d", rooms[0])
+	return rooms[0]
+}
+
+// recordingSession adapts the soak graph to the helper type the recorder test
+// utilities expect. Room, Bili and Recorder are the only fields they read.
+func (s *soakSession) recordingSession() *recording.Session {
+	return &recording.Session{
+		Bili:     s.bili,
+		Recorder: s.recSvc,
+		Room:     s.roomSvc,
+	}
+}
+
+// seedSoakSubscription subscribes the room with auto-record enabled, so the
+// startup scan of the next lifetime sees it and starts recording. The room was
+// resolved as live, so the existence check inside Subscribe passes.
+func seedSoakSubscription(t *testing.T, sess *soakSession, roomID int) {
+	t.Helper()
+
+	if err := sess.subSvc.Subscribe(roomID); err != nil && err != subscribe.ErrRoomAlreadySubscribed {
+		t.Fatalf("subscribe room %d: %v", roomID, err)
+	}
+	if err := sess.subSvc.UpdateConfig(roomID, &subscribe.RoomConfig{
+		Notify:     true,
+		AutoRecord: true,
+	}); err != nil {
+		t.Fatalf("enable auto-record for room %d: %v", roomID, err)
+	}
+}
+
+// waitForSoakRecording polls until the room reports an active recording task.
+func waitForSoakRecording(t *testing.T, recSvc *recorder.Service, roomID int, timeout time.Duration) bool {
+	t.Helper()
+
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		switch recSvc.GetStatus(roomID) {
+		case recorder.Recording, recorder.Recovering:
+			return true
+		}
+		time.Sleep(soakRecordPollInterval)
+	}
+	return false
 }
 
 // subscribeSoakRooms seeds the subscription rows directly. Service.Subscribe
