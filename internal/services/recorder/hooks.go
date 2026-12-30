@@ -6,10 +6,13 @@ import (
 	rs "github.com/bilirec/bilirec/internal/record_strategies"
 )
 
+// StopHook observes a recording task being torn down by Stop.
+type StopHook func(roomID int)
+
 // RegisterStopHook registers a callback fired when Stop tears down a recording
 // task. Call only during application wiring; the callback must return quickly
 // and must not block on I/O.
-func (r *Service) RegisterStopHook(fn stopHook) {
+func (r *Service) RegisterStopHook(fn StopHook) {
 	if fn == nil {
 		return
 	}
@@ -19,9 +22,6 @@ func (r *Service) RegisterStopHook(fn stopHook) {
 }
 
 // --- private ---
-
-// stopHook observes a recording task being torn down by Stop.
-type stopHook func(roomID int)
 
 func (r *Service) pipelineHooks(sess *metrics.StreamObservation) rs.PipelineHooks {
 	return rs.PipelineHooks{

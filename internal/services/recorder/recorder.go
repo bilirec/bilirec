@@ -83,7 +83,7 @@ type Service struct {
 	// process shutdown cancels the recorder context without calling Stop, so they
 	// never fire for a graceful exit.
 	stopHooksMu sync.RWMutex
-	stopHooks   []stopHook
+	stopHooks   []StopHook
 }
 
 func NewService(
