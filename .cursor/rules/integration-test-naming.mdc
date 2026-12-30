@@ -9,9 +9,9 @@ Two kinds of test, two names, two wirings. Do not blur them.
 
 ## `*_integration_test.go` — integration tests
 
-- **Must** build the real application graph with `fxtest.New` or `fx.New`. That is what makes it an integration test: production wiring, production lifecycles, production constructors.
-- **Must** carry the `integration` build tag when the test needs a live network, a real media stream, ffmpeg, or otherwise cannot run in the default unit pass.
-- Never hand-assemble a `Service` struct in an integration test. Reaching into unexported fields to avoid the graph is a unit test in disguise — move it to `_test.go`.
+- **Must** exercise real collaborators through the production graph, not hand-built stubs. Booting `fxtest.New` / `fx.New` directly is the common way; using a shared harness that does it for you (`recording.NewSession`) counts too. What matters is that the services under test were constructed by production code with production lifecycles.
+- **Must** carry the `integration` build tag. Integration tests never run in the default unit pass.
+- Never hand-assemble a `Service` struct to dodge the graph. Reaching into unexported fields instead of going through constructors is a unit test in disguise — move it to `_test.go`.
 
 ```go
 //go:build integration
@@ -31,6 +31,22 @@ func TestSubcheck_RestartResumesRecording(t *testing.T) {
 }
 ```
 
+```go
+//go:build integration
+
+package danmaku_test
+
+// Harness owns the graph; the test drives real recording through it.
+func TestDanmakuJsonlRecord(t *testing.T) {
+	sess := recording.NewSession(t)
+	// ...
+}
+```
+
+### Pure libraries are the exception
+
+A package with no services and no lifecycle — `pkg/flv`, a codec, a parser — has no graph to boot. Its integration test may drive the library directly, as long as it still carries the `integration` tag and uses real inputs rather than stubs. Do not invent an fx app just to satisfy the letter of the rule.
+
 ## `*_test.go` — everything else
 
 - Unit and white-box tests. May call unexported symbols in the same package, may build structs directly, may stub collaborators.
@@ -43,13 +59,16 @@ func TestSubcheck_RestartResumesRecording(t *testing.T) {
 
 ## Naming examples
 
-| File | Graph | Build tag | Correct |
+| File | Real graph | Build tag | Correct |
 |---|---|---|---|
 | `check_test.go` | none | — | yes |
 | `check_integration_test.go` | `fxtest.New` | `integration` | yes |
+| `danmaku/record_integration_test.go` | via `recording.NewSession` | `integration` | yes |
+| `pkg/flv/flv_integration_test.go` | pure library, no services | `integration` | yes |
 | `restart_test.go` (boots fx) | `fxtest.New` | — | no — rename to `*_integration_test.go` |
 | `soak_test.go` (boots fx) | `fxtest.New` | — | no — rename to `*_integration_test.go` |
-| `foo_integration_test.go` (hand-built struct) | none | — | no — either boot the graph or rename to `_test.go` |
+| `foo_integration_test.go` (hand-built struct) | none | — | no — either go through the graph or rename to `_test.go` |
+| `bar_integration_test.go` | any | missing | no — add `//go:build integration` |
 
 ## Long-running coverage
 
