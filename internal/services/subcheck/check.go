@@ -2,13 +2,11 @@ package subcheck
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math/rand"
 	"os"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -32,32 +30,6 @@ import (
 
 var log = logger.Named("subcheck")
 
-const (
-	sessionKeysBucketName = "SubCheck_LiveStates"
-	// maxAutoStartAttempts counts the first try plus one retry per autoStartRetryDelays entry.
-	maxAutoStartAttempts = 6
-	autoStartRetryTick   = 500 * time.Millisecond
-
-	// lastStopReasonStopped marks a live session whose recording was ended by
-	// application logic (manual stop, duration limit, recovery give-up). Such a
-	// session must not be auto-resumed after a restart.
-	lastStopReasonStopped = "stopped"
-
-	// persistQueueSize bounds the pending bucket writes. Overflow is dropped;
-	// memory state stays authoritative and the next change rewrites it.
-	persistQueueSize = 64
-)
-
-// autoStartRetryDelays is the wait before each fast retry after a failed auto-start.
-var autoStartRetryDelays = []time.Duration{time.Second, time.Second, 2 * time.Second, 3 * time.Second, 5 * time.Second}
-
-type autoStartRetry struct {
-	sessionKey string
-	attempts   int
-	dueAt      time.Time
-	delays     *backoff.Sequence
-}
-
 type Service struct {
 	subSvc          *subscribe.Service
 	roomSvc         *room.Service
@@ -65,13 +37,13 @@ type Service struct {
 	notifySvc       *notify.Service
 	wh              *webhook.Service
 	webhookOn       bool
-	m              *metrics.Exporter
-	bucket         *db.Bucket
-	sessionKeys    *xsync.Map[int, liveStateRecord]
-	autoStartRetry *xsync.Map[int, autoStartRetry]
-	coordinator    *coordinator.RoundRobin
-	shardCount     int
-	shardStops     []func()
+	m               *metrics.Exporter
+	bucket          *db.Bucket
+	sessionKeys     *xsync.Map[int, liveStateRecord]
+	autoStartRetry  *xsync.Map[int, autoStartRetry]
+	coordinator     *coordinator.RoundRobin
+	shardCount      int
+	shardStops      []func()
 
 	// persistCh serializes bucket writes off the caller goroutine. Memory state
 	// is authoritative; the worker only mirrors it to bbolt.
@@ -159,105 +131,13 @@ func (s *Service) start(cfg *config.Config) error {
 	return nil
 }
 
-// loadSessionState restores session keys and lastStopReason from the bucket,
-// rewriting legacy values to JSON so the compatibility branches in
-// parseLiveStateRecord can eventually be deleted.
-func (s *Service) loadSessionState() {
-	legacyKeys := make(map[int]liveStateRecord)
-	if err := s.bucket.ForEach(func(k, v []byte) error {
-		roomID, err := strconv.Atoi(string(k))
-		if err != nil {
-			return nil // skip invalid keys
-		}
-		rec, ok := parseLiveStateRecord(v)
-		if !ok {
-			return nil
-		}
-		s.sessionKeys.Store(roomID, rec)
-		if v[0] != '{' {
-			legacyKeys[roomID] = rec
-		}
-		return nil
-	}); err != nil {
-		log.Warnf("读取会话状态失败：%v", err)
-		return
-	}
-
-	// Rewrite after ForEach so a write transaction is not nested in the open
-	// read transaction.
-	for roomID, rec := range legacyKeys {
-		payload, err := encodeLiveStateRecord(rec)
-		if err != nil {
-			log.Warnf("编码房间 %d 会话状态失败：%v", roomID, err)
-			continue
-		}
-		if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), payload); err != nil {
-			log.Warnf("重写房间 %d 会话状态失败：%v", roomID, err)
-		}
-	}
-}
-
 func (s *Service) stop() error {
 	s.cancel()
 	s.wg.Wait()
 	return s.bucket.Close()
 }
 
-// queuePersist schedules a bucket write for one room without blocking the
-// caller. Memory state is authoritative; a dropped item is rewritten by the
-// next change or by the startup reload.
-func (s *Service) queuePersist(roomID int) {
-	select {
-	case s.persistCh <- roomID:
-	default:
-		log.Warnf("会话状态落盘队列已满，房间 %d 稍后补写", roomID)
-	}
-}
-
-func (s *Service) persistLoop() {
-	defer s.wg.Done()
-	for {
-		select {
-		case roomID := <-s.persistCh:
-			s.persistSessionState(roomID)
-		case <-s.ctx.Done():
-			s.drainPersist()
-			return
-		}
-	}
-}
-
-func (s *Service) drainPersist() {
-	for {
-		select {
-		case roomID := <-s.persistCh:
-			s.persistSessionState(roomID)
-		default:
-			return
-		}
-	}
-}
-
-// persistSessionState mirrors the current in-memory state for one room, or
-// deletes the key when the session is gone.
-func (s *Service) persistSessionState(roomID int) {
-	key := []byte(strconv.Itoa(roomID))
-	rec, ok := s.sessionKeys.Load(roomID)
-	if !ok {
-		if err := s.bucket.Delete(key); err != nil {
-			log.Warnf("清理房间 %d 会话状态失败：%v", roomID, err)
-		}
-		return
-	}
-	payload, err := encodeLiveStateRecord(rec)
-	if err != nil {
-		log.Warnf("编码房间 %d 会话状态失败：%v", roomID, err)
-		return
-	}
-	if err := s.bucket.Put(key, payload); err != nil {
-		log.Warnf("保存房间 %d 会话状态失败：%v", roomID, err)
-	}
-}
+// --- private ---
 
 func (s *Service) loop() {
 	defer s.wg.Done()
@@ -484,79 +364,17 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 	}
 }
 
-// retryLoop re-runs auto-start for rooms whose backoff has elapsed, so a failed
-// start does not wait for the next full check cycle.
-func (s *Service) retryLoop() {
-	defer s.wg.Done()
-
-	ticker := time.NewTicker(autoStartRetryTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			s.retryTick()
-		case <-s.ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Service) retryTick() {
-	defer log.RecoverPanic("subcheck retryLoop")
-	s.retryDueRooms()
-}
-
-func (s *Service) retryDueRooms() {
-	now := time.Now()
-	due := make(map[int]*subscribe.RoomConfig)
-	s.autoStartRetry.Range(func(roomID int, retry autoStartRetry) bool {
-		if retry.dueAt.After(now) {
-			return true
-		}
-		cfg, err := s.subSvc.GetConfig(roomID)
-		if err != nil { // unsubscribed meanwhile
-			s.autoStartRetry.Delete(roomID)
-			return true
-		}
-		due[roomID] = cfg
-		return true
-	})
-	if len(due) == 0 {
-		return
-	}
-
-	s.processRooms(due, s.getNotifyRoomInfos(slices.Collect(maps.Keys(due))))
-
-	// Rooms still due had no room info this round; wait the longest backoff instead of spinning.
-	for roomID := range due {
-		if retry, ok := s.autoStartRetry.Load(roomID); ok && !retry.dueAt.After(now) {
-			retry.dueAt = time.Now().Add(autoStartRetryDelays[len(autoStartRetryDelays)-1])
-			s.autoStartRetry.Store(roomID, retry)
-		}
-	}
-}
-
-// startErrCompletesAutoStart reports whether recorder.Start finished successfully
-// for this auto-start attempt. ErrRecordingPending means a connect is still in flight.
-func startErrCompletesAutoStart(err error) bool {
-	if err == nil {
-		return true
-	}
-	return errors.Is(err, recorder.ErrRecordingStarted) || errors.Is(err, recorder.ErrRecordRecovering)
-}
-
-func isTransientAutoStartError(err error) bool {
-	if err == nil ||
-		errors.Is(err, recorder.ErrRecordingStarted) ||
-		errors.Is(err, recorder.ErrRecordRecovering) ||
-		errors.Is(err, recorder.ErrRecordingPending) ||
-		errors.Is(err, context.Canceled) ||
-		errors.Is(err, recorder.ErrRoomBanned) ||
-		errors.Is(err, recorder.ErrRoomEncrypted) ||
-		errors.Is(err, recorder.ErrInsufficientDiskSpace) {
+// resumeSameSession reports whether a still-live session whose session key is
+// already recorded should be restarted. A session ended by application logic
+// carries a stop reason and stays stopped.
+func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, status recorder.RecordStatus) bool {
+	if cfg == nil || !cfg.AutoRecord {
 		return false
 	}
-	return true
+	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.LastStopReason != "" {
+		return false
+	}
+	return status != recorder.Recording && status != recorder.Recovering
 }
 
 func streamOptionsFromRoomConfig(cfg *subscribe.RoomConfig) []bilibili.GetStreamURLsOption {
@@ -578,61 +396,6 @@ func streamOptionsFromRoomConfig(cfg *subscribe.RoomConfig) []bilibili.GetStream
 		opts = append(opts, bilibili.WithProfiles(profiles...))
 	}
 	return opts
-}
-
-func (s *Service) markSessionState(roomID int, sessionKey string) {
-	s.sessionKeys.Store(roomID, liveStateRecord{SessionKey: sessionKey})
-	s.queuePersist(roomID)
-}
-
-// markStoppedByLogic marks the session as ended by application code, so a
-// restart must not resume it. Memory only; the bucket write is queued.
-func (s *Service) markStoppedByLogic(roomID int) {
-	rec, ok := s.sessionKeys.Load(roomID)
-	if !ok || rec.LastStopReason != "" {
-		return
-	}
-	rec.LastStopReason = lastStopReasonStopped
-	s.sessionKeys.Store(roomID, rec)
-	s.queuePersist(roomID)
-}
-
-// resumeSameSession reports whether a still-live session whose session key is
-// already recorded should be restarted. A session ended by application logic
-// carries a stop reason and stays stopped.
-func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, status recorder.RecordStatus) bool {
-	if cfg == nil || !cfg.AutoRecord {
-		return false
-	}
-	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.LastStopReason != "" {
-		return false
-	}
-	return status != recorder.Recording && status != recorder.Recovering
-}
-
-func (s *Service) clearSessionState(roomID int) bool {
-	s.autoStartRetry.Delete(roomID)
-	_, loaded := s.sessionKeys.LoadAndDelete(roomID)
-	if !loaded {
-		return false
-	}
-	s.queuePersist(roomID)
-	return true
-}
-
-func (s *Service) invalidateStaleRooms(rooms map[int]*subscribe.RoomConfig) {
-	staleRooms := make([]int, 0)
-	s.sessionKeys.Range(func(key int, value liveStateRecord) bool {
-		if _, ok := rooms[key]; !ok {
-			staleRooms = append(staleRooms, key)
-		}
-		return true
-	})
-	for _, roomID := range staleRooms {
-		s.clearSessionState(roomID)
-		s.m.UnregisterLiveRoom(roomID)
-		log.Debugf("removed stale session state for room: %v", roomID)
-	}
 }
 
 func (s *Service) getCachedRoomInfos(roomIDs []int) map[int]*bilibili.LiveRoomInfoDetail {
@@ -696,35 +459,4 @@ func resolveLiveSessionKey(info *bilibili.LiveRoomInfoDetail) string {
 		return "live_time:" + info.LiveTime
 	}
 	return ""
-}
-
-// liveStateRecord is the persisted value of SubCheck_LiveStates for one room.
-type liveStateRecord struct {
-	SessionKey     string `json:"sessionKey"`
-	LastStopReason string `json:"lastStopReason,omitempty"`
-}
-
-// parseLiveStateRecord decodes a bucket value. The second result is false when
-// the value carries no usable session state.
-func parseLiveStateRecord(v []byte) (liveStateRecord, bool) {
-	if len(v) == 0 {
-		return liveStateRecord{}, false
-	}
-	// TODO(deprecation): drop legacy [0]/[1] and plain session-key values after
-	// one release that rewrites SubCheck_LiveStates to JSON on load.
-	if len(v) == 1 && (v[0] == 0 || v[0] == 1) {
-		return liveStateRecord{}, false
-	}
-	if v[0] == '{' {
-		var rec liveStateRecord
-		if err := json.Unmarshal(v, &rec); err != nil || rec.SessionKey == "" {
-			return liveStateRecord{}, false
-		}
-		return rec, true
-	}
-	return liveStateRecord{SessionKey: string(v)}, true
-}
-
-func encodeLiveStateRecord(rec liveStateRecord) ([]byte, error) {
-	return json.Marshal(rec)
 }
