@@ -10,11 +10,6 @@ import (
 const (
 	sessionKeysBucketName = "SubCheck_LiveStates"
 
-	// lastStopReasonStopped marks a live session whose recording was ended by
-	// application logic (manual stop, duration limit, recovery give-up). Such a
-	// session must not be auto-resumed after a restart.
-	lastStopReasonStopped = "stopped"
-
 	// persistQueueSize bounds the pending bucket writes. Overflow is dropped;
 	// memory state stays authoritative and the next change rewrites it.
 	persistQueueSize = 64
@@ -22,8 +17,11 @@ const (
 
 // liveStateRecord is the persisted value of SubCheck_LiveStates for one room.
 type liveStateRecord struct {
-	SessionKey     string `json:"sessionKey"`
-	LastStopReason string `json:"lastStopReason,omitempty"`
+	SessionKey string `json:"sessionKey"`
+	// StoppedByCode marks a live session whose recording was ended by
+	// application logic (manual stop, duration limit, recovery give-up,
+	// exhausted retries). Such a session must not be auto-resumed.
+	StoppedByCode bool `json:"stoppedByCode,omitempty"`
 }
 
 // --- private ---
@@ -127,14 +125,14 @@ func (s *Service) markSessionState(roomID int, sessionKey string) {
 	s.queuePersist(roomID)
 }
 
-// markStoppedByLogic marks the session as ended by application code, so a
+// markStoppedByCode marks the session as ended by application code, so a
 // restart must not resume it. Memory only; the bucket write is queued.
-func (s *Service) markStoppedByLogic(roomID int) {
+func (s *Service) markStoppedByCode(roomID int) {
 	rec, ok := s.sessionKeys.Load(roomID)
-	if !ok || rec.LastStopReason != "" {
+	if !ok || rec.StoppedByCode {
 		return
 	}
-	rec.LastStopReason = lastStopReasonStopped
+	rec.StoppedByCode = true
 	s.sessionKeys.Store(roomID, rec)
 	s.queuePersist(roomID)
 }
@@ -176,11 +174,20 @@ func parseLiveStateRecord(v []byte) (liveStateRecord, bool) {
 		return liveStateRecord{}, false
 	}
 	if v[0] == '{' {
-		var rec liveStateRecord
-		if err := json.Unmarshal(v, &rec); err != nil || rec.SessionKey == "" {
+		var decoded struct {
+			SessionKey     string `json:"sessionKey"`
+			StoppedByCode  bool   `json:"stoppedByCode"`
+			// TODO(deprecation): lastStopReason was a string that only ever held
+			// "stopped"; drop once every install has rewritten its records.
+			LastStopReason string `json:"lastStopReason"`
+		}
+		if err := json.Unmarshal(v, &decoded); err != nil || decoded.SessionKey == "" {
 			return liveStateRecord{}, false
 		}
-		return rec, true
+		return liveStateRecord{
+			SessionKey:    decoded.SessionKey,
+			StoppedByCode: decoded.StoppedByCode || decoded.LastStopReason != "",
+		}, true
 	}
 	return liveStateRecord{SessionKey: string(v)}, true
 }

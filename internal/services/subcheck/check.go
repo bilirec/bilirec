@@ -98,7 +98,7 @@ func (s *Service) start(cfg *config.Config) error {
 	s.bucket = bucket
 	s.loadSessionState()
 
-	s.recSvc.RegisterStopHook(s.markStoppedByLogic)
+	s.recSvc.RegisterStopHook(s.markStoppedByCode)
 
 	s.scheduleParams = scheduleParamsFromConfig(
 		cfg.SubcheckRoomsPerShard,
@@ -358,20 +358,20 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 			s.autoStartRetry.Delete(roomID)
 			s.markSessionState(roomID, currentSessionKey)
 			if giveUp {
-				s.markStoppedByLogic(roomID)
+				s.markStoppedByCode(roomID)
 			}
 		}
 	}
 }
 
 // resumeSameSession reports whether a still-live session whose session key is
-// already recorded should be restarted. A session ended by application logic
-// carries a stop reason and stays stopped.
+// already recorded should be restarted. A session ended by application code
+// carries the stopped flag and stays stopped.
 func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, status recorder.RecordStatus) bool {
 	if cfg == nil || !cfg.AutoRecord {
 		return false
 	}
-	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.LastStopReason != "" {
+	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.StoppedByCode {
 		return false
 	}
 	return status != recorder.Recording && status != recorder.Recovering

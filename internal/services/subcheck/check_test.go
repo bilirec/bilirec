@@ -384,19 +384,25 @@ func TestParseLiveStateRecord(t *testing.T) {
 			wantOK: true,
 		},
 		{
-			name:   "json without reason",
+			name:   "json without stop flag",
 			value:  []byte(`{"sessionKey":"live_id_str:new"}`),
 			want:   liveStateRecord{SessionKey: "live_id_str:new"},
 			wantOK: true,
 		},
 		{
-			name:   "json with reason",
+			name:   "json with stop flag",
+			value:  []byte(`{"sessionKey":"live_id_str:new","stoppedByCode":true}`),
+			want:   liveStateRecord{SessionKey: "live_id_str:new", StoppedByCode: true},
+			wantOK: true,
+		},
+		{
+			name:   "json with legacy lastStopReason",
 			value:  []byte(`{"sessionKey":"live_id_str:new","lastStopReason":"stopped"}`),
-			want:   liveStateRecord{SessionKey: "live_id_str:new", LastStopReason: lastStopReasonStopped},
+			want:   liveStateRecord{SessionKey: "live_id_str:new", StoppedByCode: true},
 			wantOK: true,
 		},
 		{name: "broken json", value: []byte(`{"sessionKey":`), wantOK: false},
-		{name: "json without session key", value: []byte(`{"lastStopReason":"stopped"}`), wantOK: false},
+		{name: "json without session key", value: []byte(`{"stoppedByCode":true}`), wantOK: false},
 	}
 
 	for _, tt := range cases {
@@ -415,7 +421,7 @@ func TestParseLiveStateRecord(t *testing.T) {
 func TestEncodeLiveStateRecordRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	rec := liveStateRecord{SessionKey: "live_id_str:x", LastStopReason: lastStopReasonStopped}
+	rec := liveStateRecord{SessionKey: "live_id_str:x", StoppedByCode: true}
 	payload, err := encodeLiveStateRecord(rec)
 	if err != nil {
 		t.Fatalf("encodeLiveStateRecord() error = %v", err)
@@ -426,11 +432,11 @@ func TestEncodeLiveStateRecordRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMarkStoppedByLogicOnlyUpdatesKnownSession(t *testing.T) {
+func TestMarkStoppedByCodeOnlyUpdatesKnownSession(t *testing.T) {
 	service := newTestServiceWithBucket(t)
 
 	const unknownRoom = 5001
-	service.markStoppedByLogic(unknownRoom)
+	service.markStoppedByCode(unknownRoom)
 	if _, loaded := service.sessionKeys.Load(unknownRoom); loaded {
 		t.Fatal("stopping an unsubscribed room must not create a session record")
 	}
@@ -446,11 +452,11 @@ func TestMarkStoppedByLogicOnlyUpdatesKnownSession(t *testing.T) {
 	const roomID = 5002
 	const sessionKey = "live_id_str:stop-me"
 	service.markSessionState(roomID, sessionKey)
-	service.markStoppedByLogic(roomID)
+	service.markStoppedByCode(roomID)
 
 	rec, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || rec.LastStopReason != lastStopReasonStopped {
-		t.Fatalf("lastStopReason = (%+v, %v), want reason %q", rec, loaded, lastStopReasonStopped)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("stopped flag = (%+v, %v), want true", rec, loaded)
 	}
 	service.drainPersist()
 
@@ -459,23 +465,23 @@ func TestMarkStoppedByLogicOnlyUpdatesKnownSession(t *testing.T) {
 		t.Fatalf("failed to read bucket: %v", err)
 	}
 	persisted, ok := parseLiveStateRecord(dbValue)
-	if !ok || persisted.SessionKey != sessionKey || persisted.LastStopReason != lastStopReasonStopped {
-		t.Fatalf("persisted record = %+v, want session %q with reason %q", persisted, sessionKey, lastStopReasonStopped)
+	if !ok || persisted.SessionKey != sessionKey || !persisted.StoppedByCode {
+		t.Fatalf("persisted record = %+v, want session %q with stopped flag", persisted, sessionKey)
 	}
 }
 
-func TestMarkSessionStateClearsLastStopReason(t *testing.T) {
+func TestMarkSessionStateClearsStopFlag(t *testing.T) {
 	service := newTestServiceWithBucket(t)
 
 	const roomID = 5003
 	const sessionKey = "live_id_str:restart"
 	service.markSessionState(roomID, sessionKey)
-	service.markStoppedByLogic(roomID)
+	service.markStoppedByCode(roomID)
 
-	// A successful start marks the session again and must clear the marker.
+	// A successful start marks the session again and must clear the flag.
 	service.markSessionState(roomID, sessionKey)
-	if rec, loaded := service.sessionKeys.Load(roomID); loaded && rec.LastStopReason != "" {
-		t.Fatalf("markSessionState should clear lastStopReason, got %q", rec.LastStopReason)
+	if rec, loaded := service.sessionKeys.Load(roomID); loaded && rec.StoppedByCode {
+		t.Fatalf("markSessionState should clear the stopped flag, got %+v", rec)
 	}
 	service.drainPersist()
 
@@ -484,17 +490,17 @@ func TestMarkSessionStateClearsLastStopReason(t *testing.T) {
 		t.Fatalf("failed to read bucket: %v", err)
 	}
 	rec, ok := parseLiveStateRecord(dbValue)
-	if !ok || rec.LastStopReason != "" {
-		t.Fatalf("persisted record = %+v, want empty lastStopReason", rec)
+	if !ok || rec.StoppedByCode {
+		t.Fatalf("persisted record = %+v, want stopped flag cleared", rec)
 	}
 }
 
-func TestClearSessionStateClearsLastStopReason(t *testing.T) {
+func TestClearSessionStateClearsStopFlag(t *testing.T) {
 	service := newTestServiceWithBucket(t)
 
 	const roomID = 5004
 	service.markSessionState(roomID, "live_id_str:end")
-	service.markStoppedByLogic(roomID)
+	service.markStoppedByCode(roomID)
 	service.clearSessionState(roomID)
 
 	if _, loaded := service.sessionKeys.Load(roomID); loaded {
@@ -507,14 +513,14 @@ func TestResumeSameSession(t *testing.T) {
 
 	autoRecord := &subscribe.RoomConfig{AutoRecord: true}
 	cases := []struct {
-		name   string
-		cfg    *subscribe.RoomConfig
-		reason string
-		status recorder.RecordStatus
-		want   bool
+		name    string
+		cfg     *subscribe.RoomConfig
+		stopped bool
+		status  recorder.RecordStatus
+		want    bool
 	}{
-		{name: "idle recorder without stop reason", cfg: autoRecord, status: recorder.Idle, want: true},
-		{name: "stopped by logic", cfg: autoRecord, reason: lastStopReasonStopped, status: recorder.Idle, want: false},
+		{name: "idle recorder not stopped by code", cfg: autoRecord, status: recorder.Idle, want: true},
+		{name: "stopped by code", cfg: autoRecord, stopped: true, status: recorder.Idle, want: false},
 		{name: "auto record disabled", cfg: &subscribe.RoomConfig{}, status: recorder.Idle, want: false},
 		{name: "nil config", cfg: nil, status: recorder.Idle, want: false},
 		{name: "already recording", cfg: autoRecord, status: recorder.Recording, want: false},
@@ -525,7 +531,7 @@ func TestResumeSameSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			service := newTestServiceWithBucket(t)
 			const roomID = 6001
-			service.sessionKeys.Store(roomID, liveStateRecord{SessionKey: "live_id_str:cur", LastStopReason: tt.reason})
+			service.sessionKeys.Store(roomID, liveStateRecord{SessionKey: "live_id_str:cur", StoppedByCode: tt.stopped})
 			if got := service.resumeSameSession(roomID, tt.cfg, tt.status); got != tt.want {
 				t.Fatalf("resumeSameSession() = %v, want %v", got, tt.want)
 			}
@@ -562,13 +568,13 @@ func TestLoadLegacySessionKeyRewritesJSON(t *testing.T) {
 	}
 }
 
-func TestLoadSessionStateRestoresLastStopReason(t *testing.T) {
+func TestLoadSessionStateRestoresStopFlag(t *testing.T) {
 	service := newTestServiceWithBucket(t)
 
 	const roomID = 7002
 	const sessionKey = "live_id_str:persisted"
-	rec := liveStateRecord{SessionKey: sessionKey, LastStopReason: lastStopReasonStopped}
-	payload, err := encodeLiveStateRecord(rec)
+	seeded := liveStateRecord{SessionKey: sessionKey, StoppedByCode: true}
+	payload, err := encodeLiveStateRecord(seeded)
 	if err != nil {
 		t.Fatalf("failed to encode seed record: %v", err)
 	}
@@ -579,8 +585,27 @@ func TestLoadSessionStateRestoresLastStopReason(t *testing.T) {
 	service.loadSessionState()
 
 	rec, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || rec.LastStopReason != lastStopReasonStopped {
-		t.Fatalf("restored lastStopReason = (%+v, %v), want reason %q", rec, loaded, lastStopReasonStopped)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("restored record = (%+v, %v), want stopped flag", rec, loaded)
+	}
+}
+
+// Records written before the flag replaced the string must keep suppressing
+// resume, otherwise a restart would resurrect sessions the user already ended.
+func TestLoadSessionStateMigratesLegacyLastStopReason(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 7003
+	legacy := []byte(`{"sessionKey":"live_id_str:legacy-stop","lastStopReason":"stopped"}`)
+	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), legacy); err != nil {
+		t.Fatalf("failed to seed legacy record: %v", err)
+	}
+
+	service.loadSessionState()
+
+	rec, loaded := service.sessionKeys.Load(roomID)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("legacy record = (%+v, %v), want stopped flag", rec, loaded)
 	}
 }
 
