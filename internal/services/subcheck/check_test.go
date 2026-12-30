@@ -416,7 +416,11 @@ func TestEncodeLiveStateRecordRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	rec := liveStateRecord{SessionKey: "live_id_str:x", LastStopReason: lastStopReasonStopped}
-	got, ok := parseLiveStateRecord(encodeLiveStateRecord(rec))
+	payload, err := encodeLiveStateRecord(rec)
+	if err != nil {
+		t.Fatalf("encodeLiveStateRecord() error = %v", err)
+	}
+	got, ok := parseLiveStateRecord(payload)
 	if !ok || got != rec {
 		t.Fatalf("round trip = (%+v, %v), want %+v", got, ok, rec)
 	}
@@ -564,7 +568,11 @@ func TestLoadSessionStateRestoresLastStopReason(t *testing.T) {
 	const roomID = 7002
 	const sessionKey = "live_id_str:persisted"
 	rec := liveStateRecord{SessionKey: sessionKey, LastStopReason: lastStopReasonStopped}
-	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), encodeLiveStateRecord(rec)); err != nil {
+	payload, err := encodeLiveStateRecord(rec)
+	if err != nil {
+		t.Fatalf("failed to encode seed record: %v", err)
+	}
+	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), payload); err != nil {
 		t.Fatalf("failed to seed record: %v", err)
 	}
 

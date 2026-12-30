@@ -186,7 +186,12 @@ func (s *Service) loadSessionState() {
 	// Rewrite after ForEach so a write transaction is not nested in the open
 	// read transaction.
 	for roomID, rec := range legacyKeys {
-		if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), encodeLiveStateRecord(rec)); err != nil {
+		payload, err := encodeLiveStateRecord(rec)
+		if err != nil {
+			log.Warnf("编码房间 %d 会话状态失败：%v", roomID, err)
+			continue
+		}
+		if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), payload); err != nil {
 			log.Warnf("重写房间 %d 会话状态失败：%v", roomID, err)
 		}
 	}
@@ -244,7 +249,12 @@ func (s *Service) persistSessionState(roomID int) {
 		}
 		return
 	}
-	if err := s.bucket.Put(key, encodeLiveStateRecord(rec)); err != nil {
+	payload, err := encodeLiveStateRecord(rec)
+	if err != nil {
+		log.Warnf("编码房间 %d 会话状态失败：%v", roomID, err)
+		return
+	}
+	if err := s.bucket.Put(key, payload); err != nil {
 		log.Warnf("保存房间 %d 会话状态失败：%v", roomID, err)
 	}
 }
@@ -715,10 +725,6 @@ func parseLiveStateRecord(v []byte) (liveStateRecord, bool) {
 	return liveStateRecord{SessionKey: string(v)}, true
 }
 
-func encodeLiveStateRecord(rec liveStateRecord) []byte {
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return []byte(rec.SessionKey)
-	}
-	return b
+func encodeLiveStateRecord(rec liveStateRecord) ([]byte, error) {
+	return json.Marshal(rec)
 }
