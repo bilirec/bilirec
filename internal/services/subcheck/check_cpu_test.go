@@ -64,7 +64,7 @@ func TestSubcheck_FullTick_CPUSpike_Live(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin cpu phase failed: %v", err)
 	}
-	sess.subcheck.tryStartAllAutoRecordRooms(false)
+	sess.subcheck.tryStartAllAutoRecordRooms()
 	report := phase.end(t)
 	sess.monitor.writeResult(t, "before", len(validated), report)
 	sess.monitor.maybeLogTop(t, report.ProfilePath)
@@ -94,7 +94,7 @@ func TestSubcheck_ShardTick_CPUSpike_Live(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin cpu phase failed: %v", err)
 	}
-	sess.subcheck.tryStartShardAutoRecordRooms(0, shardCount, false)
+	sess.subcheck.tryStartShardAutoRecordRooms(0, shardCount)
 	report := phase.end(t)
 	sess.monitor.writeResult(t, "after", len(validated), report)
 	sess.monitor.maybeLogTop(t, report.ProfilePath)
@@ -254,9 +254,9 @@ func newSubcheckTestSession(t *testing.T) *subcheckTestSession {
 		roomSvc:         roomSvc,
 		notifySvc:       notifySvc,
 		bucket:          bucket,
-		sessionKeys:     xsync.NewMap[int, string](),
-		lastStopReasons: xsync.NewMap[int, string](),
-		autoStartRetry:  xsync.NewMap[int, autoStartRetry](),
+		sessionKeys:    xsync.NewMap[int, liveStateRecord](),
+		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
+		persistCh:      make(chan int, persistQueueSize),
 	}
 
 	return &subcheckTestSession{

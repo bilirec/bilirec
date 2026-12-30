@@ -42,6 +42,10 @@ const (
 	// application logic (manual stop, duration limit, recovery give-up). Such a
 	// session must not be auto-resumed after a restart.
 	lastStopReasonStopped = "stopped"
+
+	// persistQueueSize bounds the pending bucket writes. Overflow is dropped;
+	// memory state stays authoritative and the next change rewrites it.
+	persistQueueSize = 64
 )
 
 // autoStartRetryDelays is the wait before each fast retry after a failed auto-start.
@@ -61,14 +65,17 @@ type Service struct {
 	notifySvc       *notify.Service
 	wh              *webhook.Service
 	webhookOn       bool
-	m               *metrics.Exporter
-	bucket          *db.Bucket
-	sessionKeys     *xsync.Map[int, string]
-	lastStopReasons *xsync.Map[int, string]
-	autoStartRetry  *xsync.Map[int, autoStartRetry]
-	coordinator     *coordinator.RoundRobin
-	shardCount      int
-	shardStops      []func()
+	m              *metrics.Exporter
+	bucket         *db.Bucket
+	sessionKeys    *xsync.Map[int, liveStateRecord]
+	autoStartRetry *xsync.Map[int, autoStartRetry]
+	coordinator    *coordinator.RoundRobin
+	shardCount     int
+	shardStops     []func()
+
+	// persistCh serializes bucket writes off the caller goroutine. Memory state
+	// is authoritative; the worker only mirrors it to bbolt.
+	persistCh chan int
 
 	checkInterval  time.Duration
 	scheduleParams scheduleParams
@@ -84,17 +91,17 @@ type Service struct {
 func NewService(lc fx.Lifecycle, cfg *config.Config, subSvc *subscribe.Service, roomSvc *room.Service, recSvc *recorder.Service, notifySvc *notify.Service, m *metrics.Exporter, webhookSvc *webhook.Service) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{
-		subSvc:          subSvc,
-		roomSvc:         roomSvc,
-		recSvc:          recSvc,
-		notifySvc:       notifySvc,
-		webhookOn:       cfg.WebhookConfigured(),
-		m:               m,
-		sessionKeys:     xsync.NewMap[int, string](),
-		lastStopReasons: xsync.NewMap[int, string](),
-		autoStartRetry:  xsync.NewMap[int, autoStartRetry](),
-		ctx:             ctx,
-		cancel:          cancel,
+		subSvc:         subSvc,
+		roomSvc:        roomSvc,
+		recSvc:         recSvc,
+		notifySvc:      notifySvc,
+		webhookOn:      cfg.WebhookConfigured(),
+		m:              m,
+		sessionKeys:    xsync.NewMap[int, liveStateRecord](),
+		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
+		persistCh:      make(chan int, persistQueueSize),
+		ctx:            ctx,
+		cancel:         cancel,
 	}
 	if cfg.WebhookConfigured() {
 		s.wh = webhookSvc
@@ -119,7 +126,7 @@ func (s *Service) start(cfg *config.Config) error {
 	s.bucket = bucket
 	s.loadSessionState()
 
-	s.recSvc.SetStopObserver(s.markStoppedByLogic)
+	s.recSvc.RegisterStopHook(s.markStoppedByLogic)
 
 	s.scheduleParams = scheduleParamsFromConfig(
 		cfg.SubcheckRoomsPerShard,
@@ -147,6 +154,8 @@ func (s *Service) start(cfg *config.Config) error {
 	go s.loop()
 	s.wg.Add(1)
 	go s.retryLoop()
+	s.wg.Add(1)
+	go s.persistLoop()
 	return nil
 }
 
@@ -164,10 +173,7 @@ func (s *Service) loadSessionState() {
 		if !ok {
 			return nil
 		}
-		s.sessionKeys.Store(roomID, rec.SessionKey)
-		if rec.LastStopReason != "" {
-			s.lastStopReasons.Store(roomID, rec.LastStopReason)
-		}
+		s.sessionKeys.Store(roomID, rec)
 		if v[0] != '{' {
 			legacyKeys[roomID] = rec
 		}
@@ -190,6 +196,57 @@ func (s *Service) stop() error {
 	s.cancel()
 	s.wg.Wait()
 	return s.bucket.Close()
+}
+
+// queuePersist schedules a bucket write for one room without blocking the
+// caller. Memory state is authoritative; a dropped item is rewritten by the
+// next change or by the startup reload.
+func (s *Service) queuePersist(roomID int) {
+	select {
+	case s.persistCh <- roomID:
+	default:
+		log.Warnf("会话状态落盘队列已满，房间 %d 稍后补写", roomID)
+	}
+}
+
+func (s *Service) persistLoop() {
+	defer s.wg.Done()
+	for {
+		select {
+		case roomID := <-s.persistCh:
+			s.persistSessionState(roomID)
+		case <-s.ctx.Done():
+			s.drainPersist()
+			return
+		}
+	}
+}
+
+func (s *Service) drainPersist() {
+	for {
+		select {
+		case roomID := <-s.persistCh:
+			s.persistSessionState(roomID)
+		default:
+			return
+		}
+	}
+}
+
+// persistSessionState mirrors the current in-memory state for one room, or
+// deletes the key when the session is gone.
+func (s *Service) persistSessionState(roomID int) {
+	key := []byte(strconv.Itoa(roomID))
+	rec, ok := s.sessionKeys.Load(roomID)
+	if !ok {
+		if err := s.bucket.Delete(key); err != nil {
+			log.Warnf("清理房间 %d 会话状态失败：%v", roomID, err)
+		}
+		return
+	}
+	if err := s.bucket.Put(key, encodeLiveStateRecord(rec)); err != nil {
+		log.Warnf("保存房间 %d 会话状态失败：%v", roomID, err)
+	}
 }
 
 func (s *Service) loop() {
@@ -217,9 +274,7 @@ func (s *Service) loop() {
 func (s *Service) initialScan() {
 	defer log.RecoverPanic("subcheck initial scan")
 	// Run one full check cycle at startup so behavior matches previous implementation.
-	// This is the only cycle allowed to resume a live session whose recording task
-	// vanished with the process (restart, kill) instead of ending through code.
-	s.tryStartAllAutoRecordRooms(true)
+	s.tryStartAllAutoRecordRooms()
 }
 
 func (s *Service) shardLoop(shard int, ch <-chan struct{}) {
@@ -248,11 +303,11 @@ func (s *Service) shardTick(shard int) {
 	if shard >= activeShards {
 		return
 	}
-	s.tryStartShardAutoRecordRooms(shard, activeShards, false)
+	s.tryStartShardAutoRecordRooms(shard, activeShards)
 }
 
-func (s *Service) tryStartAllAutoRecordRooms(recoverMissing bool) {
-	s.tryStartShardAutoRecordRooms(0, 1, recoverMissing)
+func (s *Service) tryStartAllAutoRecordRooms() {
+	s.tryStartShardAutoRecordRooms(0, 1)
 }
 
 func needsLiveAction(cfg *subscribe.RoomConfig) bool {
@@ -277,7 +332,7 @@ func partitionShardRooms(rooms map[int]*subscribe.RoomConfig, shardIndex, shardC
 	return flaggedIDs, cachedIDs, shardRooms
 }
 
-func (s *Service) tryStartShardAutoRecordRooms(shardIndex, shardCount int, recoverMissing bool) {
+func (s *Service) tryStartShardAutoRecordRooms(shardIndex, shardCount int) {
 	if shardCount <= 0 {
 		shardCount = 1
 	}
@@ -297,10 +352,10 @@ func (s *Service) tryStartShardAutoRecordRooms(shardIndex, shardCount int, recov
 		s.invalidateStaleRooms(rooms)
 	}
 
-	s.processRooms(shardRooms, roomInfos, recoverMissing)
+	s.processRooms(shardRooms, roomInfos)
 }
 
-func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInfos map[int]*bilibili.LiveRoomInfoDetail, recoverMissing bool) {
+func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInfos map[int]*bilibili.LiveRoomInfoDetail) {
 	for roomID, cfg := range shardRooms {
 		info, ok := roomInfos[roomID]
 		if !ok || info == nil {
@@ -319,22 +374,23 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 			continue
 		}
 
-		storedSessionKey, loaded := s.sessionKeys.Load(roomID)
-		sameSession := loaded && storedSessionKey == currentSessionKey
+		retry, isRetry := s.autoStartRetry.Load(roomID)
+		isRetry = isRetry && retry.sessionKey == currentSessionKey
+		if isRetry && time.Now().Before(retry.dueAt) {
+			continue // still backing off; retryLoop (or a later tick) retries once due
+		}
+
+		storedRec, loaded := s.sessionKeys.Load(roomID)
+		sameSession := loaded && storedRec.SessionKey == currentSessionKey
 		resumed := false
 		if sameSession {
-			if !s.resumeSameSession(roomID, cfg, recoverMissing, s.recSvc.GetStatus(roomID)) {
+			if !s.resumeSameSession(roomID, cfg, s.recSvc.GetStatus(roomID)) {
 				continue
 			}
 			resumed = true
 			log.Infof("同场直播录制任务缺失，自动恢复录制 room=%d（%s）", roomID, info.Uname)
 		}
 
-		retry, isRetry := s.autoStartRetry.Load(roomID)
-		isRetry = isRetry && retry.sessionKey == currentSessionKey
-		if isRetry && time.Now().Before(retry.dueAt) {
-			continue // still backing off; retryLoop (or a later tick) retries once due
-		}
 		if !isRetry && !resumed {
 			log.Debugf("new live session detected for room %d (%s), key: %s", roomID, info.Uname, currentSessionKey)
 			s.m.LiveSessionDetected(roomID)
@@ -343,6 +399,7 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 
 		state := notify.LiveStateLiveDetected
 		markNow := true
+		giveUp := false
 
 		if cfg != nil && cfg.AutoRecord {
 			status := s.recSvc.GetStatus(roomID)
@@ -393,6 +450,8 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 						retry.dueAt = time.Now().Add(retry.delays.Next())
 						s.autoStartRetry.Store(roomID, retry)
 						markNow = false
+					} else {
+						giveUp = true // permanent failure or retries exhausted; stop this session
 					}
 					if !isRetry {
 						state = notify.LiveStateAutoRecordFailed
@@ -408,6 +467,9 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 		if markNow {
 			s.autoStartRetry.Delete(roomID)
 			s.markSessionState(roomID, currentSessionKey)
+			if giveUp {
+				s.markStoppedByLogic(roomID)
+			}
 		}
 	}
 }
@@ -453,7 +515,7 @@ func (s *Service) retryDueRooms() {
 		return
 	}
 
-	s.processRooms(due, s.getNotifyRoomInfos(slices.Collect(maps.Keys(due))), false)
+	s.processRooms(due, s.getNotifyRoomInfos(slices.Collect(maps.Keys(due))))
 
 	// Rooms still due had no room info this round; wait the longest backoff instead of spinning.
 	for roomID := range due {
@@ -509,39 +571,30 @@ func streamOptionsFromRoomConfig(cfg *subscribe.RoomConfig) []bilibili.GetStream
 }
 
 func (s *Service) markSessionState(roomID int, sessionKey string) {
-	s.sessionKeys.Store(roomID, sessionKey)
-	s.lastStopReasons.Delete(roomID)
-	rec := liveStateRecord{SessionKey: sessionKey}
-	if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), encodeLiveStateRecord(rec)); err != nil {
-		log.Warnf("保存房间 %d 会话密钥失败：%v", roomID, err)
-	}
+	s.sessionKeys.Store(roomID, liveStateRecord{SessionKey: sessionKey})
+	s.queuePersist(roomID)
 }
 
-// markStoppedByLogic records that application code ended this live session's
-// recording, so a restart must not resume it.
+// markStoppedByLogic marks the session as ended by application code, so a
+// restart must not resume it. Memory only; the bucket write is queued.
 func (s *Service) markStoppedByLogic(roomID int) {
-	sessionKey, ok := s.sessionKeys.Load(roomID)
-	if !ok {
+	rec, ok := s.sessionKeys.Load(roomID)
+	if !ok || rec.LastStopReason != "" {
 		return
 	}
-	s.lastStopReasons.Store(roomID, lastStopReasonStopped)
-	rec := liveStateRecord{SessionKey: sessionKey, LastStopReason: lastStopReasonStopped}
-	if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), encodeLiveStateRecord(rec)); err != nil {
-		log.Warnf("保存房间 %d 停录原因失败：%v", roomID, err)
-	}
+	rec.LastStopReason = lastStopReasonStopped
+	s.sessionKeys.Store(roomID, rec)
+	s.queuePersist(roomID)
 }
 
 // resumeSameSession reports whether a still-live session whose session key is
-// already recorded should be restarted. Only the startup scan may resume, and
-// only when the previous recording did not end through application logic.
-func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, recoverMissing bool, status recorder.RecordStatus) bool {
-	if !recoverMissing {
-		return false
-	}
-	if reason, ok := s.lastStopReasons.Load(roomID); ok && reason != "" {
-		return false
-	}
+// already recorded should be restarted. A session ended by application logic
+// carries a stop reason and stays stopped.
+func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, status recorder.RecordStatus) bool {
 	if cfg == nil || !cfg.AutoRecord {
+		return false
+	}
+	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.LastStopReason != "" {
 		return false
 	}
 	return status != recorder.Recording && status != recorder.Recovering
@@ -549,20 +602,17 @@ func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, recov
 
 func (s *Service) clearSessionState(roomID int) bool {
 	s.autoStartRetry.Delete(roomID)
-	s.lastStopReasons.Delete(roomID)
 	_, loaded := s.sessionKeys.LoadAndDelete(roomID)
 	if !loaded {
 		return false
 	}
-	if err := s.bucket.Delete([]byte(strconv.Itoa(roomID))); err != nil {
-		log.Warnf("清理房间 %d 会话状态失败：%v", roomID, err)
-	}
+	s.queuePersist(roomID)
 	return true
 }
 
 func (s *Service) invalidateStaleRooms(rooms map[int]*subscribe.RoomConfig) {
 	staleRooms := make([]int, 0)
-	s.sessionKeys.Range(func(key int, value string) bool {
+	s.sessionKeys.Range(func(key int, value liveStateRecord) bool {
 		if _, ok := rooms[key]; !ok {
 			staleRooms = append(staleRooms, key)
 		}

@@ -79,16 +79,11 @@ type Service struct {
 	wg    sync.WaitGroup
 	reser tx.Coordinator[int]
 
-	// stopObserver is set once by the owner (subcheck) before the recorder starts
-	// serving; read-only afterwards. It fires when Stop actually tears down a task.
-	stopObserver func(roomID int)
-}
-
-// SetStopObserver registers a callback invoked after Stop removes a recording
-// task. Process shutdown cancels the recorder context without calling Stop, so
-// it never fires for a graceful exit.
-func (r *Service) SetStopObserver(fn func(roomID int)) {
-	r.stopObserver = fn
+	// stopHooks fire when Stop tears down a task. Registered during wiring only;
+	// process shutdown cancels the recorder context without calling Stop, so they
+	// never fire for a graceful exit.
+	stopHooksMu sync.RWMutex
+	stopHooks   []func(roomID int)
 }
 
 func NewService(
@@ -199,6 +194,12 @@ func (r *Service) Start(roomId int, options ...RecordStartOption) error {
 func (r *Service) Stop(roomId int) bool {
 	r.nt.ClearRecordingMetricsAlerts(roomId)
 
+	// Notify while the task is still registered so a status poller never
+	// observes "idle without a stop reason" between teardown and notification.
+	if _, ok := r.recording.Load(roomId); ok {
+		r.notifyStopHooks(roomId)
+	}
+
 	info, hasRecording := r.recording.LoadAndDelete(roomId)
 	pipe, hasPipe := r.pipes.LoadAndDelete(roomId)
 
@@ -207,9 +208,6 @@ func (r *Service) Stop(roomId int) bool {
 		r.m.RecordingStopped(roomId)
 		r.emitSessionEnded(info)
 		r.m.UnregisterRecorderRoom(roomId)
-		if r.stopObserver != nil {
-			r.stopObserver(roomId)
-		}
 	} else {
 		log.Warnf("未找到房间 %d 的录制任务", roomId)
 	}

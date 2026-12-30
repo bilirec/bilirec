@@ -23,3 +23,24 @@ func (r *Service) pipelineHooks(sess *metrics.StreamObservation) rs.PipelineHook
 		},
 	}
 }
+
+// RegisterStopHook registers a callback fired when Stop tears down a recording
+// task. Call only during application wiring; the callback must return quickly
+// and must not block on I/O.
+func (r *Service) RegisterStopHook(fn func(roomID int)) {
+	if fn == nil {
+		return
+	}
+	r.stopHooksMu.Lock()
+	r.stopHooks = append(r.stopHooks, fn)
+	r.stopHooksMu.Unlock()
+}
+
+func (r *Service) notifyStopHooks(roomID int) {
+	r.stopHooksMu.RLock()
+	hooks := r.stopHooks
+	r.stopHooksMu.RUnlock()
+	for _, fn := range hooks {
+		fn(roomID)
+	}
+}

@@ -69,7 +69,7 @@ func TestSubcheck_AutoRecord_StartsRecording_Live(t *testing.T) {
 	subscribedRooms = subscribeRoomsForAutoRecord(t, sess.subSvc, liveRooms)
 
 	// Startup already ran one full check before subscribe; trigger the next cycle immediately.
-	sess.subcheck.tryStartAllAutoRecordRooms(false)
+	sess.subcheck.tryStartAllAutoRecordRooms()
 
 	waitTimeout := subcheckAutoRecordWaitTimeout(targetRooms)
 	t.Logf("waiting up to %s for subcheck auto-record (tick=%ds min_interval=%ds)",
