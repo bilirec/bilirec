@@ -191,6 +191,8 @@ jobs:
             test_arguments: './internal/services/danmaku -tags integration -timeout 30m -run ^TestZZZ_Final_DanmakuJsonlRecord$ -count=1'
           - id: danmaku-jsonl-3way
             test_arguments: './internal/services/danmaku -tags integration -timeout 30m -run ^TestZZZ_Final_Concurrent3WayDanmakuJsonlRecord$ -count=1'
+          - id: subcheck-restart
+            test_arguments: './internal/services/subcheck -tags integration -timeout 20m -run ^TestSubcheckIntegration_ -count=1'
     steps:
       - uses: actions/checkout@v5
 

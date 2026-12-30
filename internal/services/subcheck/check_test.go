@@ -105,16 +105,18 @@ func TestSessionState_MarkAndClear(t *testing.T) {
 	service.markSessionState(roomID, key)
 
 	stored, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || stored != key {
-		t.Fatalf("session key in memory = (%q, %v), want (%q, true)", stored, loaded, key)
+	if !loaded || stored.SessionKey != key {
+		t.Fatalf("session key in memory = (%+v, %v), want (%q, true)", stored, loaded, key)
 	}
+	service.drainPersist()
 
 	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
 	if err != nil {
 		t.Fatalf("failed to read session key from bucket: %v", err)
 	}
-	if string(dbValue) != key {
-		t.Fatalf("session key in bucket = %q, want %q", string(dbValue), key)
+	storedRec, ok := parseLiveStateRecord(dbValue)
+	if !ok || storedRec.SessionKey != key {
+		t.Fatalf("session record in bucket = %+v, want session key %q", storedRec, key)
 	}
 
 	service.clearSessionState(roomID)
@@ -122,6 +124,7 @@ func TestSessionState_MarkAndClear(t *testing.T) {
 	if _, loaded = service.sessionKeys.Load(roomID); loaded {
 		t.Fatal("expected in-memory session key to be removed")
 	}
+	service.drainPersist()
 
 	exists, err := service.bucket.Exists([]byte(strconv.Itoa(roomID)))
 	if err != nil {
@@ -228,6 +231,7 @@ func TestSessionState_InvalidateStaleRooms(t *testing.T) {
 	if _, ok := service.sessionKeys.Load(4); ok {
 		t.Fatal("room 4 should be removed")
 	}
+	service.drainPersist()
 
 	for _, roomID := range []int{1, 2, 3} {
 		exists, err := service.bucket.Exists([]byte(strconv.Itoa(roomID)))
@@ -258,23 +262,25 @@ func TestSessionState_SameSessionNotReprocessed(t *testing.T) {
 	service.markSessionState(roomID, sessionKey)
 
 	stored, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey {
+	if !loaded || stored.SessionKey != sessionKey {
 		t.Fatal("first session mark should succeed")
 	}
 
 	// 模擬下一輪檢查：相同 key 應該被跳過（不重新執行錄製/通知）
-	storedKey, loaded := service.sessionKeys.Load(roomID)
-	if !(loaded && storedKey == sessionKey) {
+	storedRec2, loaded := service.sessionKeys.Load(roomID)
+	if !(loaded && storedRec2.SessionKey == sessionKey) {
 		t.Fatal("same session key should be detected for skipping")
 	}
+	service.drainPersist()
 
 	// 驗證 DB 中也有該 key
 	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
 	if err != nil {
 		t.Fatalf("failed to read from bucket: %v", err)
 	}
-	if string(dbValue) != sessionKey {
-		t.Fatalf("DB session key = %q, want %q", string(dbValue), sessionKey)
+	rec, ok := parseLiveStateRecord(dbValue)
+	if !ok || rec.SessionKey != sessionKey {
+		t.Fatalf("DB session record = %+v, want session key %q", rec, sessionKey)
 	}
 }
 
@@ -289,12 +295,12 @@ func TestSessionState_DifferentSessionIsNewLive(t *testing.T) {
 	service.markSessionState(roomID, sessionKey1)
 
 	stored, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey1 {
+	if !loaded || stored.SessionKey != sessionKey1 {
 		t.Fatal("session 1 should be marked")
 	}
 
 	// 檢查：key 相同會被跳過
-	if stored == sessionKey1 {
+	if stored.SessionKey == sessionKey1 {
 		// 邏輯層會 continue，不重新處理
 		t.Log("session 1 detected as processed (would skip)")
 	}
@@ -303,12 +309,12 @@ func TestSessionState_DifferentSessionIsNewLive(t *testing.T) {
 	service.markSessionState(roomID, sessionKey2)
 
 	stored, loaded = service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey2 {
+	if !loaded || stored.SessionKey != sessionKey2 {
 		t.Fatal("session 2 should replace session 1")
 	}
 
 	// 驗證：新 key 不等於舊 key，會被視為新 session，會重新執行
-	if stored != sessionKey1 && stored == sessionKey2 {
+	if stored.SessionKey != sessionKey1 && stored.SessionKey == sessionKey2 {
 		t.Log("session 2 detected as new (would reprocess)")
 	}
 }
@@ -324,7 +330,7 @@ func TestSessionState_LiveEndedAndNewSessionCycle(t *testing.T) {
 	service.markSessionState(roomID, sessionKey1)
 
 	stored, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey1 {
+	if !loaded || stored.SessionKey != sessionKey1 {
 		t.Fatal("live 1 should be marked")
 	}
 
@@ -335,6 +341,7 @@ func TestSessionState_LiveEndedAndNewSessionCycle(t *testing.T) {
 	if loaded {
 		t.Fatal("live 1 should be cleared after broadcast ended")
 	}
+	service.drainPersist()
 
 	exists, err := service.bucket.Exists([]byte(strconv.Itoa(roomID)))
 	if err != nil {
@@ -348,13 +355,302 @@ func TestSessionState_LiveEndedAndNewSessionCycle(t *testing.T) {
 	service.markSessionState(roomID, sessionKey2)
 
 	stored, loaded = service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey2 {
+	if !loaded || stored.SessionKey != sessionKey2 {
 		t.Fatal("live 2 should be marked")
 	}
 
 	// 驗證：live 2 是新 session，會被重新處理
-	if stored != sessionKey1 && stored == sessionKey2 {
+	if stored.SessionKey != sessionKey1 && stored.SessionKey == sessionKey2 {
 		t.Log("live 2 detected as new session (would reprocess)")
+	}
+}
+
+func TestParseLiveStateRecord(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		value   []byte
+		want    liveStateRecord
+		wantOK  bool
+	}{
+		{name: "empty", value: nil, wantOK: false},
+		{name: "legacy false bool", value: []byte{0}, wantOK: false},
+		{name: "legacy true bool", value: []byte{1}, wantOK: false},
+		{
+			name:   "legacy plain session key",
+			value:  []byte("live_id_str:old"),
+			want:   liveStateRecord{SessionKey: "live_id_str:old"},
+			wantOK: true,
+		},
+		{
+			name:   "json without stop flag",
+			value:  []byte(`{"sessionKey":"live_id_str:new"}`),
+			want:   liveStateRecord{SessionKey: "live_id_str:new"},
+			wantOK: true,
+		},
+		{
+			name:   "json with stop flag",
+			value:  []byte(`{"sessionKey":"live_id_str:new","stoppedByCode":true}`),
+			want:   liveStateRecord{SessionKey: "live_id_str:new", StoppedByCode: true},
+			wantOK: true,
+		},
+		{
+			name:   "json with legacy lastStopReason",
+			value:  []byte(`{"sessionKey":"live_id_str:new","lastStopReason":"stopped"}`),
+			want:   liveStateRecord{SessionKey: "live_id_str:new", StoppedByCode: true},
+			wantOK: true,
+		},
+		{name: "broken json", value: []byte(`{"sessionKey":`), wantOK: false},
+		{name: "json without session key", value: []byte(`{"stoppedByCode":true}`), wantOK: false},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := parseLiveStateRecord(tt.value)
+			if ok != tt.wantOK {
+				t.Fatalf("parseLiveStateRecord(%q) ok = %v, want %v", tt.value, ok, tt.wantOK)
+			}
+			if got != tt.want {
+				t.Fatalf("parseLiveStateRecord(%q) = %+v, want %+v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEncodeLiveStateRecordRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	rec := liveStateRecord{SessionKey: "live_id_str:x", StoppedByCode: true}
+	payload, err := encodeLiveStateRecord(rec)
+	if err != nil {
+		t.Fatalf("encodeLiveStateRecord() error = %v", err)
+	}
+	got, ok := parseLiveStateRecord(payload)
+	if !ok || got != rec {
+		t.Fatalf("round trip = (%+v, %v), want %+v", got, ok, rec)
+	}
+}
+
+func TestMarkStoppedByCodeOnlyUpdatesKnownSession(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const unknownRoom = 5001
+	service.markStoppedByCode(unknownRoom)
+	if _, loaded := service.sessionKeys.Load(unknownRoom); loaded {
+		t.Fatal("stopping an unsubscribed room must not create a session record")
+	}
+	service.drainPersist()
+	exists, err := service.bucket.Exists([]byte(strconv.Itoa(unknownRoom)))
+	if err != nil {
+		t.Fatalf("failed to check bucket: %v", err)
+	}
+	if exists {
+		t.Fatal("stopping an unsubscribed room must not write a bucket key")
+	}
+
+	const roomID = 5002
+	const sessionKey = "live_id_str:stop-me"
+	service.markSessionState(roomID, sessionKey)
+	service.markStoppedByCode(roomID)
+
+	rec, loaded := service.sessionKeys.Load(roomID)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("stopped flag = (%+v, %v), want true", rec, loaded)
+	}
+	service.drainPersist()
+
+	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
+	if err != nil {
+		t.Fatalf("failed to read bucket: %v", err)
+	}
+	persisted, ok := parseLiveStateRecord(dbValue)
+	if !ok || persisted.SessionKey != sessionKey || !persisted.StoppedByCode {
+		t.Fatalf("persisted record = %+v, want session %q with stopped flag", persisted, sessionKey)
+	}
+}
+
+func TestMarkSessionStateClearsStopFlag(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 5003
+	const sessionKey = "live_id_str:restart"
+	service.markSessionState(roomID, sessionKey)
+	service.markStoppedByCode(roomID)
+
+	// A successful start marks the session again and must clear the flag.
+	service.markSessionState(roomID, sessionKey)
+	if rec, loaded := service.sessionKeys.Load(roomID); loaded && rec.StoppedByCode {
+		t.Fatalf("markSessionState should clear the stopped flag, got %+v", rec)
+	}
+	service.drainPersist()
+
+	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
+	if err != nil {
+		t.Fatalf("failed to read bucket: %v", err)
+	}
+	rec, ok := parseLiveStateRecord(dbValue)
+	if !ok || rec.StoppedByCode {
+		t.Fatalf("persisted record = %+v, want stopped flag cleared", rec)
+	}
+}
+
+func TestClearSessionStateClearsStopFlag(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 5004
+	service.markSessionState(roomID, "live_id_str:end")
+	service.markStoppedByCode(roomID)
+	service.clearSessionState(roomID)
+
+	if _, loaded := service.sessionKeys.Load(roomID); loaded {
+		t.Fatal("clearSessionState should drop the session record")
+	}
+}
+
+func TestResumeSameSession(t *testing.T) {
+	t.Parallel()
+
+	autoRecord := &subscribe.RoomConfig{AutoRecord: true}
+	cases := []struct {
+		name    string
+		cfg     *subscribe.RoomConfig
+		stopped bool
+		status  recorder.RecordStatus
+		want    bool
+	}{
+		{name: "idle recorder not stopped by code", cfg: autoRecord, status: recorder.Idle, want: true},
+		{name: "stopped by code", cfg: autoRecord, stopped: true, status: recorder.Idle, want: false},
+		{name: "auto record disabled", cfg: &subscribe.RoomConfig{}, status: recorder.Idle, want: false},
+		{name: "nil config", cfg: nil, status: recorder.Idle, want: false},
+		{name: "already recording", cfg: autoRecord, status: recorder.Recording, want: false},
+		{name: "already recovering", cfg: autoRecord, status: recorder.Recovering, want: false},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			service := newTestServiceWithBucket(t)
+			const roomID = 6001
+			service.sessionKeys.Store(roomID, liveStateRecord{SessionKey: "live_id_str:cur", StoppedByCode: tt.stopped})
+			if got := service.resumeSameSession(roomID, tt.cfg, tt.status); got != tt.want {
+				t.Fatalf("resumeSameSession() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadLegacySessionKeyRewritesJSON(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 7001
+	const sessionKey = "live_id_str:legacy"
+	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), []byte(sessionKey)); err != nil {
+		t.Fatalf("failed to seed legacy value: %v", err)
+	}
+
+	service.loadSessionState()
+
+	stored, loaded := service.sessionKeys.Load(roomID)
+	if !loaded || stored.SessionKey != sessionKey {
+		t.Fatalf("loaded session = (%+v, %v), want (%q, true)", stored, loaded, sessionKey)
+	}
+
+	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
+	if err != nil {
+		t.Fatalf("failed to read bucket: %v", err)
+	}
+	if len(dbValue) == 0 || dbValue[0] != '{' {
+		t.Fatalf("legacy value was not rewritten to JSON: %q", dbValue)
+	}
+	rec, ok := parseLiveStateRecord(dbValue)
+	if !ok || rec.SessionKey != sessionKey {
+		t.Fatalf("rewritten record = %+v, want session %q", rec, sessionKey)
+	}
+}
+
+func TestLoadSessionStateRestoresStopFlag(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 7002
+	const sessionKey = "live_id_str:persisted"
+	seeded := liveStateRecord{SessionKey: sessionKey, StoppedByCode: true}
+	payload, err := encodeLiveStateRecord(seeded)
+	if err != nil {
+		t.Fatalf("failed to encode seed record: %v", err)
+	}
+	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), payload); err != nil {
+		t.Fatalf("failed to seed record: %v", err)
+	}
+
+	service.loadSessionState()
+
+	rec, loaded := service.sessionKeys.Load(roomID)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("restored record = (%+v, %v), want stopped flag", rec, loaded)
+	}
+}
+
+// Records written before the flag replaced the string must keep suppressing
+// resume, otherwise a restart would resurrect sessions the user already ended.
+func TestLoadSessionStateMigratesLegacyLastStopReason(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 7003
+	legacy := []byte(`{"sessionKey":"live_id_str:legacy-stop","lastStopReason":"stopped"}`)
+	if err := service.bucket.Put([]byte(strconv.Itoa(roomID)), legacy); err != nil {
+		t.Fatalf("failed to seed legacy record: %v", err)
+	}
+
+	service.loadSessionState()
+
+	rec, loaded := service.sessionKeys.Load(roomID)
+	if !loaded || !rec.StoppedByCode {
+		t.Fatalf("legacy record = (%+v, %v), want stopped flag", rec, loaded)
+	}
+}
+
+func TestPersistQueueWritesAndDeletes(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	const roomID = 8001
+	service.markSessionState(roomID, "live_id_str:queued")
+	service.drainPersist()
+
+	dbValue, err := service.bucket.Get([]byte(strconv.Itoa(roomID)))
+	if err != nil {
+		t.Fatalf("failed to read bucket: %v", err)
+	}
+	if len(dbValue) == 0 {
+		t.Fatal("queued write did not reach the bucket")
+	}
+
+	service.clearSessionState(roomID)
+	service.drainPersist()
+
+	exists, err := service.bucket.Exists([]byte(strconv.Itoa(roomID)))
+	if err != nil {
+		t.Fatalf("failed to check bucket: %v", err)
+	}
+	if exists {
+		t.Fatal("queued delete did not remove the bucket key")
+	}
+}
+
+func TestQueuePersistDropsWhenFull(t *testing.T) {
+	service := newTestServiceWithBucket(t)
+
+	// Fill the queue without draining; overflow must not block.
+	for range cap(service.persistCh) + 1 {
+		service.queuePersist(9001)
+	}
+	if got := len(service.persistCh); got != cap(service.persistCh) {
+		t.Fatalf("queue length = %d, want %d", got, cap(service.persistCh))
+	}
+
+	// Memory state stays authoritative even when a write was dropped.
+	service.markSessionState(9001, "live_id_str:overflow")
+	if rec, ok := service.sessionKeys.Load(9001); !ok || rec.SessionKey != "live_id_str:overflow" {
+		t.Fatalf("in-memory state lost after overflow: %+v, %v", rec, ok)
 	}
 }
 
@@ -378,8 +674,9 @@ func newTestServiceWithBucket(t *testing.T) *Service {
 	return &Service{
 		m:              &metrics.Exporter{},
 		bucket:         bucket,
-		sessionKeys:    xsync.NewMap[int, string](),
+		sessionKeys:    xsync.NewMap[int, liveStateRecord](),
 		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
+		persistCh:      make(chan int, persistQueueSize),
 	}
 }
 
@@ -463,8 +760,8 @@ func TestAutoStartRetry_DoesNotMarkUntilLimit(t *testing.T) {
 	}
 
 	stored, loaded := service.sessionKeys.Load(roomID)
-	if !loaded || stored != sessionKey {
-		t.Fatalf("session after limit = (%q, %v), want marked", stored, loaded)
+	if !loaded || stored.SessionKey != sessionKey {
+		t.Fatalf("session after limit = (%+v, %v), want marked", stored, loaded)
 	}
 	if _, loaded = service.autoStartRetry.Load(roomID); loaded {
 		t.Fatal("retry state should be cleared after giving up")

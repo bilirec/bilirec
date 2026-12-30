@@ -7,7 +7,6 @@ import (
 	"maps"
 	"math/rand"
 	"os"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -31,37 +30,24 @@ import (
 
 var log = logger.Named("subcheck")
 
-const (
-	sessionKeysBucketName = "SubCheck_LiveStates"
-	// maxAutoStartAttempts counts the first try plus one retry per autoStartRetryDelays entry.
-	maxAutoStartAttempts = 6
-	autoStartRetryTick   = 500 * time.Millisecond
-)
-
-// autoStartRetryDelays is the wait before each fast retry after a failed auto-start.
-var autoStartRetryDelays = []time.Duration{time.Second, time.Second, 2 * time.Second, 3 * time.Second, 5 * time.Second}
-
-type autoStartRetry struct {
-	sessionKey string
-	attempts   int
-	dueAt      time.Time
-	delays     *backoff.Sequence
-}
-
 type Service struct {
-	subSvc         *subscribe.Service
-	roomSvc        *room.Service
-	recSvc         *recorder.Service
-	notifySvc      *notify.Service
-	wh             *webhook.Service
-	webhookOn      bool
-	m              *metrics.Exporter
-	bucket         *db.Bucket
-	sessionKeys    *xsync.Map[int, string]
-	autoStartRetry *xsync.Map[int, autoStartRetry]
-	coordinator    *coordinator.RoundRobin
-	shardCount     int
-	shardStops     []func()
+	subSvc          *subscribe.Service
+	roomSvc         *room.Service
+	recSvc          *recorder.Service
+	notifySvc       *notify.Service
+	wh              *webhook.Service
+	webhookOn       bool
+	m               *metrics.Exporter
+	bucket          *db.Bucket
+	sessionKeys     *xsync.Map[int, liveStateRecord]
+	autoStartRetry  *xsync.Map[int, autoStartRetry]
+	coordinator     *coordinator.RoundRobin
+	shardCount      int
+	shardStops      []func()
+
+	// persistCh serializes bucket writes off the caller goroutine. Memory state
+	// is authoritative; the worker only mirrors it to bbolt.
+	persistCh chan int
 
 	checkInterval  time.Duration
 	scheduleParams scheduleParams
@@ -83,8 +69,9 @@ func NewService(lc fx.Lifecycle, cfg *config.Config, subSvc *subscribe.Service, 
 		notifySvc:      notifySvc,
 		webhookOn:      cfg.WebhookConfigured(),
 		m:              m,
-		sessionKeys:    xsync.NewMap[int, string](),
+		sessionKeys:    xsync.NewMap[int, liveStateRecord](),
 		autoStartRetry: xsync.NewMap[int, autoStartRetry](),
+		persistCh:      make(chan int, persistQueueSize),
 		ctx:            ctx,
 		cancel:         cancel,
 	}
@@ -109,24 +96,9 @@ func (s *Service) start(cfg *config.Config) error {
 		return err
 	}
 	s.bucket = bucket
+	s.loadSessionState()
 
-	if err := bucket.ForEach(func(k, v []byte) error {
-		roomID, err := strconv.Atoi(string(k))
-		if err != nil {
-			return nil // skip invalid keys
-		}
-		if len(v) == 0 {
-			return nil
-		}
-		// Backward compatibility: historical format was bool-like [0]/[1].
-		if len(v) == 1 && (v[0] == 0 || v[0] == 1) {
-			return nil
-		}
-		s.sessionKeys.Store(roomID, string(v))
-		return nil
-	}); err != nil {
-		return err
-	}
+	s.recSvc.RegisterStopHook(s.markStoppedByCode)
 
 	s.scheduleParams = scheduleParamsFromConfig(
 		cfg.SubcheckRoomsPerShard,
@@ -154,6 +126,8 @@ func (s *Service) start(cfg *config.Config) error {
 	go s.loop()
 	s.wg.Add(1)
 	go s.retryLoop()
+	s.wg.Add(1)
+	go s.persistLoop()
 	return nil
 }
 
@@ -162,6 +136,8 @@ func (s *Service) stop() error {
 	s.wg.Wait()
 	return s.bucket.Close()
 }
+
+// --- private ---
 
 func (s *Service) loop() {
 	defer s.wg.Done()
@@ -288,17 +264,24 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 			continue
 		}
 
-		storedSessionKey, loaded := s.sessionKeys.Load(roomID)
-		if loaded && storedSessionKey == currentSessionKey {
-			continue
-		}
-
 		retry, isRetry := s.autoStartRetry.Load(roomID)
 		isRetry = isRetry && retry.sessionKey == currentSessionKey
 		if isRetry && time.Now().Before(retry.dueAt) {
 			continue // still backing off; retryLoop (or a later tick) retries once due
 		}
-		if !isRetry {
+
+		storedRec, loaded := s.sessionKeys.Load(roomID)
+		sameSession := loaded && storedRec.SessionKey == currentSessionKey
+		resumed := false
+		if sameSession {
+			if !s.resumeSameSession(roomID, cfg, s.recSvc.GetStatus(roomID)) {
+				continue
+			}
+			resumed = true
+			log.Infof("同场直播录制任务缺失，自动恢复录制 room=%d（%s）", roomID, info.Uname)
+		}
+
+		if !isRetry && !resumed {
 			log.Debugf("new live session detected for room %d (%s), key: %s", roomID, info.Uname, currentSessionKey)
 			s.m.LiveSessionDetected(roomID)
 			s.emitStreamStarted(info)
@@ -306,6 +289,7 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 
 		state := notify.LiveStateLiveDetected
 		markNow := true
+		giveUp := false
 
 		if cfg != nil && cfg.AutoRecord {
 			status := s.recSvc.GetStatus(roomID)
@@ -356,6 +340,8 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 						retry.dueAt = time.Now().Add(retry.delays.Next())
 						s.autoStartRetry.Store(roomID, retry)
 						markNow = false
+					} else {
+						giveUp = true // permanent failure or retries exhausted; stop this session
 					}
 					if !isRetry {
 						state = notify.LiveStateAutoRecordFailed
@@ -371,83 +357,24 @@ func (s *Service) processRooms(shardRooms map[int]*subscribe.RoomConfig, roomInf
 		if markNow {
 			s.autoStartRetry.Delete(roomID)
 			s.markSessionState(roomID, currentSessionKey)
+			if giveUp {
+				s.markStoppedByCode(roomID)
+			}
 		}
 	}
 }
 
-// retryLoop re-runs auto-start for rooms whose backoff has elapsed, so a failed
-// start does not wait for the next full check cycle.
-func (s *Service) retryLoop() {
-	defer s.wg.Done()
-
-	ticker := time.NewTicker(autoStartRetryTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			s.retryTick()
-		case <-s.ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *Service) retryTick() {
-	defer log.RecoverPanic("subcheck retryLoop")
-	s.retryDueRooms()
-}
-
-func (s *Service) retryDueRooms() {
-	now := time.Now()
-	due := make(map[int]*subscribe.RoomConfig)
-	s.autoStartRetry.Range(func(roomID int, retry autoStartRetry) bool {
-		if retry.dueAt.After(now) {
-			return true
-		}
-		cfg, err := s.subSvc.GetConfig(roomID)
-		if err != nil { // unsubscribed meanwhile
-			s.autoStartRetry.Delete(roomID)
-			return true
-		}
-		due[roomID] = cfg
-		return true
-	})
-	if len(due) == 0 {
-		return
-	}
-
-	s.processRooms(due, s.getNotifyRoomInfos(slices.Collect(maps.Keys(due))))
-
-	// Rooms still due had no room info this round; wait the longest backoff instead of spinning.
-	for roomID := range due {
-		if retry, ok := s.autoStartRetry.Load(roomID); ok && !retry.dueAt.After(now) {
-			retry.dueAt = time.Now().Add(autoStartRetryDelays[len(autoStartRetryDelays)-1])
-			s.autoStartRetry.Store(roomID, retry)
-		}
-	}
-}
-
-// startErrCompletesAutoStart reports whether recorder.Start finished successfully
-// for this auto-start attempt. ErrRecordingPending means a connect is still in flight.
-func startErrCompletesAutoStart(err error) bool {
-	if err == nil {
-		return true
-	}
-	return errors.Is(err, recorder.ErrRecordingStarted) || errors.Is(err, recorder.ErrRecordRecovering)
-}
-
-func isTransientAutoStartError(err error) bool {
-	if err == nil ||
-		errors.Is(err, recorder.ErrRecordingStarted) ||
-		errors.Is(err, recorder.ErrRecordRecovering) ||
-		errors.Is(err, recorder.ErrRecordingPending) ||
-		errors.Is(err, context.Canceled) ||
-		errors.Is(err, recorder.ErrRoomBanned) ||
-		errors.Is(err, recorder.ErrRoomEncrypted) ||
-		errors.Is(err, recorder.ErrInsufficientDiskSpace) {
+// resumeSameSession reports whether a still-live session whose session key is
+// already recorded should be restarted. A session ended by application code
+// carries the stopped flag and stays stopped.
+func (s *Service) resumeSameSession(roomID int, cfg *subscribe.RoomConfig, status recorder.RecordStatus) bool {
+	if cfg == nil || !cfg.AutoRecord {
 		return false
 	}
-	return true
+	if rec, ok := s.sessionKeys.Load(roomID); ok && rec.StoppedByCode {
+		return false
+	}
+	return status != recorder.Recording && status != recorder.Recovering
 }
 
 func streamOptionsFromRoomConfig(cfg *subscribe.RoomConfig) []bilibili.GetStreamURLsOption {
@@ -469,40 +396,6 @@ func streamOptionsFromRoomConfig(cfg *subscribe.RoomConfig) []bilibili.GetStream
 		opts = append(opts, bilibili.WithProfiles(profiles...))
 	}
 	return opts
-}
-
-func (s *Service) markSessionState(roomID int, sessionKey string) {
-	s.sessionKeys.Store(roomID, sessionKey)
-	if err := s.bucket.Put([]byte(strconv.Itoa(roomID)), []byte(sessionKey)); err != nil {
-		log.Warnf("保存房间 %d 会话密钥失败：%v", roomID, err)
-	}
-}
-
-func (s *Service) clearSessionState(roomID int) bool {
-	s.autoStartRetry.Delete(roomID)
-	_, loaded := s.sessionKeys.LoadAndDelete(roomID)
-	if !loaded {
-		return false
-	}
-	if err := s.bucket.Delete([]byte(strconv.Itoa(roomID))); err != nil {
-		log.Warnf("清理房间 %d 会话状态失败：%v", roomID, err)
-	}
-	return true
-}
-
-func (s *Service) invalidateStaleRooms(rooms map[int]*subscribe.RoomConfig) {
-	staleRooms := make([]int, 0)
-	s.sessionKeys.Range(func(key int, value string) bool {
-		if _, ok := rooms[key]; !ok {
-			staleRooms = append(staleRooms, key)
-		}
-		return true
-	})
-	for _, roomID := range staleRooms {
-		s.clearSessionState(roomID)
-		s.m.UnregisterLiveRoom(roomID)
-		log.Debugf("removed stale session state for room: %v", roomID)
-	}
 }
 
 func (s *Service) getCachedRoomInfos(roomIDs []int) map[int]*bilibili.LiveRoomInfoDetail {

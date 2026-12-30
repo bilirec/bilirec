@@ -78,6 +78,12 @@ type Service struct {
 	ctx   context.Context
 	wg    sync.WaitGroup
 	reser tx.Coordinator[int]
+
+	// stopHooks fire when Stop tears down a task. Registered during wiring only;
+	// process shutdown cancels the recorder context without calling Stop, so they
+	// never fire for a graceful exit.
+	stopHooksMu sync.RWMutex
+	stopHooks   []StopHook
 }
 
 func NewService(
@@ -187,6 +193,12 @@ func (r *Service) Start(roomId int, options ...RecordStartOption) error {
 
 func (r *Service) Stop(roomId int) bool {
 	r.nt.ClearRecordingMetricsAlerts(roomId)
+
+	// Notify while the task is still registered so a status poller never
+	// observes "idle without a stop reason" between teardown and notification.
+	if _, ok := r.recording.Load(roomId); ok {
+		r.notifyStopHooks(roomId)
+	}
 
 	info, hasRecording := r.recording.LoadAndDelete(roomId)
 	pipe, hasPipe := r.pipes.LoadAndDelete(roomId)
