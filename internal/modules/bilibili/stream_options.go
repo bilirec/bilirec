@@ -185,36 +185,12 @@ func NormalizeStreamProfiles(raw []string) ([]StreamProfile, error) {
 	return out, nil
 }
 
-// ParseStreamProfiles parses a comma-separated stream profile list into a
-// deduplicated allow-list. Empty / whitespace-only input returns (nil, nil).
-func ParseStreamProfiles(raw string) ([]StreamProfile, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	return NormalizeStreamProfiles(strings.Split(raw, ","))
-}
-
 // StreamProfilesToStrings converts profiles to plain strings for JSON / storage.
 func StreamProfilesToStrings(profiles []StreamProfile) []string {
 	if len(profiles) == 0 {
 		return nil
 	}
 	return fp.Map(profiles, func(p StreamProfile) string { return string(p) })
-}
-
-// FormatNameForProfile maps a StreamProfile to the playurl format_name, or "" if unknown.
-func FormatNameForProfile(profile StreamProfile) string {
-	switch profile {
-	case ProfileHTTPFLV:
-		return "flv"
-	case ProfileHLSTS:
-		return "ts"
-	case ProfileHLSFMP4:
-		return "fmp4"
-	default:
-		return ""
-	}
 }
 
 func profileQueryParams(profiles []StreamProfile) (protocol string, format string) {

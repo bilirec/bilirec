@@ -1,7 +1,5 @@
 package record
 
-import "github.com/bilirec/bilirec/internal/services/recorder"
-
 type (
 	BatchRoomIDsRequest struct {
 		RoomIDs []int `json:"room_ids"`
@@ -15,11 +13,6 @@ type (
 		RecordSubtitle        *bool     `json:"record_subtitle"`
 		StreamProfiles        *[]string `json:"stream_profiles"`
 		DeleteOldestOnLowDisk *bool     `json:"delete_oldest_on_low_disk"`
-	}
-
-	Status struct {
-		RoomId int                   `json:"room_id"`
-		Status recorder.RecordStatus `json:"status"`
 	}
 
 	StopResult struct {
