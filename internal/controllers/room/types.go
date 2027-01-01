@@ -12,7 +12,7 @@ type ResolveRoomIDResponse struct {
 }
 
 type BatchRoomIDsRequest struct {
-	RoomIDs []int `json:"roomIDs"`
+	RoomIDs []int `json:"room_ids"`
 }
 
 type SubscribeStatus struct {

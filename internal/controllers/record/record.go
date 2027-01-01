@@ -30,19 +30,13 @@ func NewController(app *fiber.App, service *recorder.Service) *Controller {
 }
 
 // @Summary Start recording a live stream
-// @Description Start recording a Bilibili live stream for the specified room. Pass options either as query parameters (no request body) or as a JSON body (not both). When the request declares a body (HasBody), only JSON is read.
+// @Description Start recording a Bilibili live stream for the specified room. Options are a JSON body. A request without a body is rejected.
 // @Tags record
 // @Security BearerAuth
 // @Accept json
 // @Produce json
 // @Param roomID path int true "Room ID"
-// @Param duration_minutes query int false "Recording duration in minutes. 0 = system default, -1 = unlimited, >0 = stop after N minutes, omit = system default (MAX_RECORDING_HOURS)"
-// @Param stream_profile query string false "Allowed stream profiles (comma-separated): http-flv | hls-ts | hls-fmp4; empty = all"
-// @Param qn query int false "Stream quality code: 80,150,250,400,10000,20000,30000"
-// @Param only_audio query bool false "Whether to request only audio stream"
-// @Param record_danmaku query bool false "Whether to record live chat sidecar alongside video"
-// @Param delete_oldest_on_low_disk query bool false "When free space is below MIN_DISK_SPACE_BYTES, delete this room's oldest recordings by filename and retry"
-// @Param payload body StartRecordingRequest false "JSON start options (query ignored when request has a body)"
+// @Param payload body StartRecordingRequest true "JSON start options"
 // @Success 200 "Recording started successfully"
 // @Failure 400 {string} string "Invalid room ID"
 // @Failure 403 {string} string "Forbidden"
@@ -129,18 +123,17 @@ func (r *Controller) stopRecording(ctx fiber.Ctx) error {
 }
 
 // @Summary Get batch recording statuses
-// @Description Get the current recording statuses for multiple rooms. Provide roomIDs either via query parameter or JSON payload.
+// @Description Get the current recording statuses for multiple rooms.
 // @Tags record
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param roomIDs query string false "Comma-separated Room IDs (use this OR payload)"
-// @Param payload body BatchRoomIDsRequest false "JSON payload, e.g. {\"roomIDs\":[123,456,789]} (use this OR roomIDs query)"
+// @Param payload body BatchRoomIDsRequest true "JSON payload, e.g. {\"room_ids\":[123,456,789]}"
 // @Success 200 {object} map[string]string "Recording statuses map"
 // @Failure 400 {string} string "Invalid room IDs"
 // @Router /record/statuses [post]
 func (r *Controller) getRecordingStatuses(ctx fiber.Ctx) error {
-	roomIds, err := utils.ParseRoomIDs(ctx.Query("roomIDs", ""), ctx.Body())
+	roomIds, err := utils.ParseRoomIDs(ctx.Body())
 	if err != nil {
 		log.Warnf("无法解析 roomIds：%v", err)
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
@@ -155,18 +148,17 @@ func (r *Controller) getRecordingStatuses(ctx fiber.Ctx) error {
 }
 
 // @Summary Get batch recording stats
-// @Description Get detailed recording statistics for multiple rooms. Provide roomIDs either via query parameter or JSON payload.
+// @Description Get detailed recording statistics for multiple rooms.
 // @Tags record
 // @Security BearerAuth
 // @Accept json
 // @Produce json
-// @Param roomIDs query string false "Comma-separated Room IDs (use this OR payload)"
-// @Param payload body BatchRoomIDsRequest false "JSON payload, e.g. {\"roomIDs\":[123,456,789]} (use this OR roomIDs query)"
+// @Param payload body BatchRoomIDsRequest true "JSON payload, e.g. {\"room_ids\":[123,456,789]}"
 // @Success 200 {object} map[string]recorder.Stats "Recording stats map"
 // @Failure 400 {string} string "Invalid room IDs"
 // @Router /record/stats [post]
 func (r *Controller) getRecordingStats(ctx fiber.Ctx) error {
-	roomIds, err := utils.ParseRoomIDs(ctx.Query("roomIDs", ""), ctx.Body())
+	roomIds, err := utils.ParseRoomIDs(ctx.Body())
 	if err != nil {
 		log.Warnf("无法解析 roomIds：%v", err)
 		return fiber.NewError(fiber.StatusBadRequest, err.Error())
