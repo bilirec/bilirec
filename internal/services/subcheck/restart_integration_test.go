@@ -4,6 +4,7 @@ package subcheck
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,6 +30,14 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 )
+
+// soakFakeRoomID matches bilibili_test.nonexistentRoomID: MaxInt32 is not an
+// assigned Bilibili room, and it still fits in a 32-bit int. A real room that
+// happens to be offline would make the startup scan drop the seeded session,
+// which is correct product behavior but breaks these simulated rooms.
+func soakFakeRoomID(offset int) int {
+	return math.MaxInt32 - offset
+}
 
 // soakRoom is one simulated subscribed room with a stable live session.
 type soakRoom struct {
@@ -90,7 +99,7 @@ func TestSubcheckIntegration_RestartResumesAutoRecord(t *testing.T) {
 	rooms := make([]soakRoom, 0, roomCount)
 	for i := range roomCount {
 		rooms = append(rooms, soakRoom{
-			roomID:     900000 + i,
+			roomID:     soakFakeRoomID(i),
 			sessionKey: "live_id_str:soak-" + strconv.Itoa(i),
 		})
 	}
@@ -106,7 +115,6 @@ func TestSubcheckIntegration_RestartResumesAutoRecord(t *testing.T) {
 		// Fresh process: nothing recorded yet, every live room is a new session.
 		sess := newSoakSession(t, dataDir)
 		sess.subcheck.processRooms(configs, infos)
-		sess.subcheck.drainPersist()
 
 		for _, room := range rooms {
 			if got := sess.subcheck.sessionKeyOf(room.roomID); got != room.sessionKey {
@@ -140,7 +148,6 @@ func TestSubcheckIntegration_RestartResumesAutoRecord(t *testing.T) {
 				sess.subcheck.clearSessionState(room.roomID)
 			}
 		}
-		sess.subcheck.drainPersist()
 		sess.app.RequireStop()
 
 		sess = newSoakSession(t, dataDir)
@@ -164,7 +171,6 @@ func TestSubcheckIntegration_RestartResumesAutoRecord(t *testing.T) {
 		for _, room := range rooms {
 			sess.subcheck.markSessionState(room.roomID, room.sessionKey)
 		}
-		sess.subcheck.drainPersist()
 		sess.app.RequireStop()
 	}
 }
@@ -179,7 +185,7 @@ func TestSubcheckIntegration_StopHookWritesFlag(t *testing.T) {
 	const iterations = 50
 
 	dataDir := t.TempDir()
-	room := soakRoom{roomID: 910001, sessionKey: "live_id_str:stop-hook"}
+	room := soakRoom{roomID: soakFakeRoomID(8), sessionKey: "live_id_str:stop-hook"}
 	infos := soakRoomInfos([]soakRoom{room})
 	configs := soakRoomConfigs([]soakRoom{room})
 	resumeCfgs := resumeConfigs([]soakRoom{room})
@@ -191,7 +197,6 @@ func TestSubcheckIntegration_StopHookWritesFlag(t *testing.T) {
 	for iter := range iterations {
 		sess := newSoakSession(t, dataDir)
 		sess.subcheck.processRooms(configs, infos)
-		sess.subcheck.drainPersist()
 
 		if got := sess.subcheck.sessionKeyOf(room.roomID); got != room.sessionKey {
 			t.Fatalf("iter %d: session = %q, want %q", iter, got, room.sessionKey)
@@ -207,7 +212,6 @@ func TestSubcheckIntegration_StopHookWritesFlag(t *testing.T) {
 		// The recorder stop hook marks the session; a later restart must not
 		// bring it back.
 		sess.subcheck.markStoppedByCode(room.roomID)
-		sess.subcheck.drainPersist()
 		sess.app.RequireStop()
 
 		sess = newSoakSession(t, dataDir)
@@ -221,7 +225,6 @@ func TestSubcheckIntegration_StopHookWritesFlag(t *testing.T) {
 
 		// Clean slate for the next round.
 		sess.subcheck.clearSessionState(room.roomID)
-		sess.subcheck.drainPersist()
 		sess.app.RequireStop()
 	}
 }
@@ -237,16 +240,16 @@ func TestSubcheckIntegration_LegacyRecordsMigrate(t *testing.T) {
 	dataDir := t.TempDir()
 
 	seeds := map[int][]byte{
-		920001: []byte("live_id_str:plain"),
-		920002: []byte(`{"sessionKey":"live_id_str:json"}`),
-		920003: []byte(`{"sessionKey":"live_id_str:legacy-stop","lastStopReason":"stopped"}`),
-		920004: []byte(`{"sessionKey":"live_id_str:flag","stoppedByCode":true}`),
+		soakFakeRoomID(9):  []byte("live_id_str:plain"),
+		soakFakeRoomID(10): []byte(`{"sessionKey":"live_id_str:json"}`),
+		soakFakeRoomID(11): []byte(`{"sessionKey":"live_id_str:legacy-stop","lastStopReason":"stopped"}`),
+		soakFakeRoomID(12): []byte(`{"sessionKey":"live_id_str:flag","stoppedByCode":true}`),
 	}
 	want := map[int]liveStateRecord{
-		920001: {SessionKey: "live_id_str:plain"},
-		920002: {SessionKey: "live_id_str:json"},
-		920003: {SessionKey: "live_id_str:legacy-stop", StoppedByCode: true},
-		920004: {SessionKey: "live_id_str:flag", StoppedByCode: true},
+		soakFakeRoomID(9):  {SessionKey: "live_id_str:plain"},
+		soakFakeRoomID(10): {SessionKey: "live_id_str:json"},
+		soakFakeRoomID(11): {SessionKey: "live_id_str:legacy-stop", StoppedByCode: true},
+		soakFakeRoomID(12): {SessionKey: "live_id_str:flag", StoppedByCode: true},
 	}
 
 	// Subscribe first so the startup scan does not treat these records as stale.
@@ -397,11 +400,10 @@ func TestSubcheckIntegration_StoppedSessionDoesNotNotifyAfterRestart(t *testing.
 	}
 
 	// Stop through the recorder, which is what the HTTP endpoint and the
-	// duration limit do; the stop hook writes the flag.
+	// duration limit do; the stop hook writes the flag before Stop returns.
 	if !live.recSvc.Stop(roomID) {
 		t.Fatalf("stop room %d reported no task", roomID)
 	}
-	live.subcheck.drainPersist()
 	live.app.RequireStop()
 
 	second := newSoakSession(t, dataDir)
