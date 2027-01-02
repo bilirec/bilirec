@@ -265,6 +265,9 @@ func (r *Service) rotate(roomId int, ch <-chan []byte, strategy rs.RecordStrateg
 		// 字幕在写盘和预览之后：解析失败或变慢不能挡住当前 chunk 的录像与预览。
 		if info.startOptions.recordSubtitle && !info.isAudioOnly.Load() {
 			pipe.AddProcessors(r.subtitles.NewPipelineProcessor(outputPath))
+			log.Infof("字幕扫描已挂上 room=%d path=%s", roomId, outputPath)
+		} else if info.startOptions.recordSubtitle {
+			log.Infof("字幕扫描已跳过（仅录音） room=%d path=%s", roomId, outputPath)
 		}
 
 		startCtx, startCancel := context.WithTimeout(ctx, 10*time.Second)

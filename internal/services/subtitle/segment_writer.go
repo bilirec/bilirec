@@ -41,6 +41,7 @@ type segmentWriter struct {
 
 	cues  []pendingCue
 	index map[int64]int
+	wrote bool
 
 	// held 在 .ts 的 timeline 錨點尚未確定時暫存 cue（PTS 為源 epoch 的絕對值），
 	// 錨點出現後再換算寫入。FLV/fMP4 的 epochBase 為 false，永不使用。
@@ -130,6 +131,7 @@ func (w *segmentWriter) finish() {
 	}
 	w.writer.Close()
 	w.writer = nil
+	w.wrote = true
 }
 
 // staleReplayDriftMs 允许同一 sub_id 重发时 start 的正常抖动范围。
@@ -158,6 +160,9 @@ func (w *segmentWriter) writeCue(c cue) {
 		endMs:   end,
 		text:    c.Text,
 	})
+	if len(w.cues) == 1 {
+		log.Infof("字幕扫描已收到首条 path=%s sub_id=%d", w.videoPath, c.ID)
+	}
 }
 
 func (w *segmentWriter) openWriter() error {

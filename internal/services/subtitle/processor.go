@@ -10,6 +10,7 @@ import (
 	"github.com/bilirec/bilirec/pkg/flv"
 	"github.com/bilirec/bilirec/pkg/logger"
 	"github.com/bilirec/bilirec/pkg/pipeline"
+	"github.com/bilirec/bilirec/utils"
 )
 
 const subtitleQueueMaxBytes = 4 << 20
@@ -129,10 +130,24 @@ func (p *segmentProcessor) consume(q *ds.ChunkQueue[queuedChunk]) {
 				p.seg.enqueueFromAccessUnit(au)
 			}
 		}
-		if drops := p.drops.Load(); drops > 0 {
+		drops := p.drops.Load()
+		if drops > 0 {
 			log.Warnf("字幕扫描本段丢弃 chunk 数 path=%s drops=%d", p.videoPath, drops)
 		}
 		p.seg.finish()
+		cues := 0
+		wrote := false
+		if p.seg != nil {
+			cues = len(p.seg.cues)
+			wrote = p.seg.wrote
+		}
+		if wrote {
+			log.Infof("字幕已写入 path=%s cues=%d drops=%d vtt=%s",
+				p.videoPath, cues, drops, utils.SidecarPathForVideo(p.videoPath, ".vtt"))
+		} else {
+			log.Infof("字幕扫描结束 path=%s cues=%d drops=%d 未写入 vtt",
+				p.videoPath, cues, drops)
+		}
 		close(p.done)
 		p.svc.untrack(p.videoPath, p.done)
 		p.svc.idle.Done()
